@@ -6,6 +6,12 @@ answer programs, neural readout, diffusion or SFT. The reference is
 training iterations timed separately, report validation BPB as well.
 Run 6 averaged 0.262634 in 99 minutes. Local BPB cannot establish eligibility.
 
+## R55: train each depth directly
+
+[Depth-conditioned EM, entropy calibration and ablations](SRN-depth.md).
+`--loop depth` reduced depth-zero mass from 99.79% to 21.13%, but
+validation BPB regressed to 2.975366. Preserve R54 as a separate control.
+
 ## R46–54: repeated reads on ordered prefix pairs
 
 [EM derivation](SRN-query-em.md) · [diagnostic design](SRN-query-diagnostics.md)

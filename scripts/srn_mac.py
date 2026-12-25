@@ -43,7 +43,7 @@ def main():
     parser.add_argument("--flat-gates", action="store_true")
     parser.add_argument("--dynamic", action="store_true")
     parser.add_argument("--retain", action="store_true")
-    parser.add_argument("--loop", choices=("anchor","memory","query"))
+    parser.add_argument("--loop", choices=("anchor","memory","query","depth"))
     parser.add_argument("--no-shrink", action="store_true")
     args = parser.parse_args()
     if args.loop and (args.retain or args.dynamic or args.flat_gates or args.emission!="both" or args.sites!=96):
@@ -98,11 +98,17 @@ def main():
         from scripts.srn_cond_checks import verify_conditional
         verify_conditional(args.emission)
         srn = Conditional(vocab, args.sites, 2, length, bos, args.emission)
-        if args.loop == "query":
+        if args.loop in ("query","depth"):
             from nanochat.srn_query import Query
             from scripts.srn_query_checks import verify_query
             verify_query()
-            srn = Query(vocab,args.sites,2,length,bos)
+            if args.loop=="depth":
+                from nanochat.srn_depth import Depth
+                from scripts.srn_depth_checks import verify_depth, compare
+                verify_depth()
+                srn = Depth(vocab,args.sites,2,length,bos)
+            else:
+                srn = Query(vocab,args.sites,2,length,bos)
         elif args.loop:
             from nanochat.srn_loop import Loop
             from scripts.srn_loop_checks import verify_loop
@@ -136,7 +142,16 @@ def main():
     elapsed = [0., 0.]
     avg = None
     consumed = 0
+    replay = []
     for step in range(args.steps+1):
+        if args.loop=="depth" and step==args.steps:
+            stage = srn.clock.clone()
+            tic = time.perf_counter()
+            gain = srn.calibrate(replay)
+            calibration_time = time.perf_counter()-tic
+            elapsed[0] += calibration_time
+            print("stage1 weights",stage[0].tolist(),"calibration train batches",len(replay),
+                  "seconds",calibration_time,"gain range",float(gain.min()),float(gain.max()))
         if step in (0, args.steps//2, 1024, args.steps):
             for j, model in enumerate((srn, gpt)):
                 samples = [pair(b, bos) for b in val.split(batch)]
@@ -150,6 +165,8 @@ def main():
             break
         start = torch.randint(len(train)-length+1, (batch, 1), generator=rng)
         x, y = pair(train[start+torch.arange(length)].long(), bos)
+        if args.loop=="depth" and step>=args.steps-32:
+            replay.append(y.clone())
         consumed += int(token_bytes[y].sum())
         tic = time.perf_counter()
         counts = srn.expected(y, metal=not args.torch_srn)
@@ -198,7 +215,9 @@ def main():
             direct = (srn.features(tx) @ srn.gate.log()+srn.b.log()).log_softmax(-1)
             torch.testing.assert_close(srn(tx), direct, atol=1e-5, rtol=1e-5)
         diagnostics(srn, val, bos, token_bytes)
-        if args.loop == "query":
+        if args.loop=="depth":
+            compare(srn,val,bos,token_bytes,stage)
+        if args.loop in ("query","depth"):
             from scripts.srn_query_checks import diagnostics as query_diagnostics
             query_diagnostics(srn,val,bos,token_bytes)
         elif args.loop:

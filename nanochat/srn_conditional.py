@@ -61,7 +61,7 @@ class Conditional(SRN):
         loss.masked_fill_(targets == -1, 0)
         return loss if loss_reduction == "none" else loss.sum()/targets.ne(-1).sum().clamp_min(1)
 
-    def expected(self, y, metal=True):
+    def expected(self, y, metal=True, *, depth_loss=False):
         assert metal and y.shape[1] >= 2
         x = y.roll(1, 1)
         x[:, 0] = self.bos
@@ -143,6 +143,10 @@ class Conditional(SRN):
                            V*(coord.sum(1).T @ g)])
         if hasattr(self,"clock"):
             counts.extend(extra)
+        if depth_loss:
+            # Scales omit the target gate, shared across all forced depths.
+            gate_y = mx.take_along_axis(D,ids.reshape(-1,1),axis=1)
+            counts.append(-mx.mean(mx.log(mx.stack(scales))+mx.log(gate_y.reshape(*ids.shape,1))))
         mx.eval(*counts)
         result = [torch.from_numpy(np.array(v, copy=True)) for v in counts]
         if hasattr(self,"clock"):
