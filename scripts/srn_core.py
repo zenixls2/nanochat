@@ -73,15 +73,23 @@ class Filter:
         self.scan = mx.compile(scan)
         self.emit = mx.tile(self.b.T, (1, self.k))
         self.conditional = hasattr(model, "gate")
+        self.dynamic = hasattr(model, "route")
+        if self.dynamic:
+            self.a = self.a*float(model.route[0])
+            self.jump = mx.array((model.u@model.v).numpy())
+            self.routes = model.route[1:].tolist()
+            self.lags, self.bos = model.lags, model.bos
         if self.conditional:
             assert model.mode == "both"
             self.gate = mx.log(mx.array(model.gate.numpy()))
-            def scan_cond(p, x, a, e, z):
+            def scan_cond(p, x, a, e, z, jump):
                 out = []
                 for i in range(32):
                     out.append(p.reshape(-1, k, d).sum(1)/z[i])
                     u = p*e[x[i]]/mx.tile(z[i], (1, k))
                     p = (u/u.sum(1, keepdims=True))@a
+                    if self.dynamic:
+                        p = p+jump[i]
                 return p, mx.stack(out)
             self.scan_cond = mx.compile(scan_cond)
 
@@ -104,6 +112,8 @@ class Filter:
         p = mx.broadcast_to(self.pi, (n, self.pi.size))
         parts = []
         x = mx.array(ids)
+        if self.dynamic:
+            history = mx.concatenate([mx.full((max(self.lags),n), self.bos, dtype=mx.int32), x])
         if self.conditional:
             prev = np.roll(ids, 1, axis=0)
             prev[0, :len(rows)] = [s[0] for s,_ in rows]
@@ -117,7 +127,12 @@ class Filter:
             if self.conditional:
                 D = self.factors(prev[i:i+32], trace[i:i+32])
                 z = D.reshape(-1, 1024) @ self.b.T
-                p, q = self.scan_cond(p, x[i:i+32], self.a, self.emit, z.reshape(32,n,self.d))
+                j = mx.array(0.)
+                if self.dynamic:
+                    for lag,w in zip(self.lags,self.routes,strict=True):
+                        u = i+max(self.lags)-lag
+                        j = j+w*self.jump[history[u:u+32]]
+                p, q = self.scan_cond(p, x[i:i+32], self.a, self.emit, z.reshape(32,n,self.d), j)
                 mx.eval(p, q)
             else:
                 p, q = self.scan(p, x[i:i+32], self.a, self.emit)
@@ -229,10 +244,11 @@ def task(tok, engine, data, meta, indices):
 
 
 def main():
-    p = argparse.ArgumentParser()
+    p = argparse.ArgumentParser(allow_abbrev=False)
     p.add_argument("run", type=Path)
     p.add_argument("bundle", type=Path)
     p.add_argument("--both", action="store_true")
+    p.add_argument("--dynamic", action="store_true")
     p.add_argument("--tasks", nargs="+", type=int, default=list(range(22)))
     p.add_argument("--cap", type=int, default=-1)
     p.add_argument("--part", nargs=2, type=int, default=(0, 1), metavar=("INDEX", "COUNT"))
@@ -244,7 +260,15 @@ def main():
     mx.set_cache_limit(64 << 20)
     verify(True)
     tok = restore(args.run/"bpe.json")
-    if args.both:
+    if args.dynamic:
+        from nanochat.srn_dynamic import Dynamic
+        from scripts.srn_dynamic_checks import verify_dynamic
+        from scripts.srn_cond_checks import verify_conditional
+        verify_conditional("both")
+        verify_dynamic()
+        state = torch.load(args.run/"Dynamic.pt", weights_only=True)
+        model = Dynamic(1024,96,2,2048,tok.get_bos_token_id())
+    elif args.both:
         from nanochat.srn_conditional import Conditional
         from scripts.srn_cond_checks import verify_conditional
         verify_conditional("both")

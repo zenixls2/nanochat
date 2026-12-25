@@ -261,3 +261,37 @@ target 524,288 tokens/update, not a known compute-optimal horizon. This
 path requires the original speedrun infrastructure and separate validation
 before a competitive run. Sequence recurrence is still serial in time.
 Unset MODEL retains the original GPT pipeline, including SFT.
+
+## R18–26: dynamic transitions on Apple Silicon
+
+[Derivation and limits](SRN-transition.md). Add `--dynamic` to the Mac
+`--bpe --emission both --steps 1024` run; `--no-shrink` disables the
+per-step 0.997 power on emission gates. Evaluate the frozen run with
+`python -m scripts.srn_core RUN BUNDLE --dynamic`. The R26 pilot uses
+32 context coordinates, 96 sites and two controllers (223,813 scalars).
+It keeps the same training positions, train-only BPE and validation slice.
+
+| Model | validation BPB ↓ | unofficial CORE ↑ |
+|---|---:|---:|
+| R06 categorical | 2.795374 | 0.014322 |
+| R15 conditional | 2.733848 | 0.005654 |
+| R26 dynamic | 2.837036 | 0.008436 |
+| R26 without shrinkage | 2.833635 | unmeasured |
+| paired GPT | 2.346138 | unmeasured |
+
+R26 trained for 12.46 s of update time (MLX peak 45.54 MiB, paired
+process sampled RSS 679.4 MiB). Checkpoint SHA256
+`bc0fc7ca4fef77770ae6b77d0264814ef81198852b2c1ed135c1f27b8e3a3e3a`.
+The route masses were .83334 recurrent and .07576/.03964/.02926/.02200
+at lags 0/1/8/32. Remote reversal changed final BPB by -0.000080;
+disabling both distant reads changed it by -0.004553. Without shrinkage
+the deltas were -0.000023 and -0.005307. The rank was 414/414 but the
+remote context gave no demonstrated advantage. Single seed only.
+
+All 22 CORE tasks, 91,037 items, five shared boundary repairs as in R17.
+Combine shard counts before centering. Exact continuations: 0/48,706.
+Language identification alone contributed 0.177558/22 to the score.
+Six independent preflights checked label isolation and MLX/PyTorch
+parity. Training checks include exhaustive transition statistics on
+64 tiny paths, causal prediction, checkpoint replay and a separate
+255-step affine power check. No speedup from powers is claimed on text.

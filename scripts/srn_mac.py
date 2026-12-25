@@ -41,7 +41,13 @@ def main():
     parser.add_argument("--bpe", action="store_true")
     parser.add_argument("--emission", choices=("trace", "pair", "both"))
     parser.add_argument("--flat-gates", action="store_true")
+    parser.add_argument("--dynamic", action="store_true")
+    parser.add_argument("--no-shrink", action="store_true")
     args = parser.parse_args()
+    if args.no_shrink and not args.dynamic:
+        parser.error("--no-shrink requires --dynamic")
+    if args.dynamic and (args.emission != "both" or args.flat_gates):
+        parser.error("--dynamic requires --emission both with learned gates")
     if args.steps <= 0 or not 1 <= args.sites <= 256:
         parser.error("steps > 0 and 1..256 sites required")
     if args.flat_gates and not args.emission:
@@ -86,6 +92,11 @@ def main():
         from scripts.srn_cond_checks import verify_conditional
         verify_conditional(args.emission)
         srn = Conditional(vocab, args.sites, 2, length, bos, args.emission)
+        if args.dynamic:
+            from nanochat.srn_dynamic import Dynamic
+            from scripts.srn_dynamic_checks import verify_dynamic, remote
+            verify_dynamic()
+            srn = Dynamic(vocab, args.sites, 2, length, bos)
         print("emission", args.emission, "flat", args.flat_gates)
     # In torch a uint8 scalar comparison wraps the integer BOS 256 to 0.
     assert 0 <= int(train.min()) <= int(train.max()) < bos
@@ -124,12 +135,14 @@ def main():
         # Average the data statistics only. Model expectations must use
         # current weights. Scale their row exposures to the running totals.
         data_stats = counts[:5] if args.emission else counts
-        if avg is None:
+        if args.dynamic:
+            avg = srn.update(counts, avg, step, shrink=not args.no_shrink)
+        elif avg is None:
             avg = data_stats
         else:
             for a, b in zip(avg, data_stats, strict=True):
                 a.lerp_(b, (step+1)**-.6)
-        if args.emission:
+        if args.emission and not args.dynamic:
             expected = []
             for a, m in zip(avg[3:], counts[5:], strict=True):
                 mass = m.sum(-1, keepdim=True)
@@ -137,7 +150,7 @@ def main():
             srn.maximize(avg+expected)
             if args.flat_gates:
                 srn.gate.fill_(1.)
-        else:
+        elif not args.dynamic:
             srn.maximize(avg)
         mid = time.perf_counter()
         opt.zero_grad(set_to_none=True)
@@ -162,6 +175,8 @@ def main():
             direct = (srn.features(tx) @ srn.gate.log()+srn.b.log()).log_softmax(-1)
             torch.testing.assert_close(srn(tx), direct, atol=1e-5, rtol=1e-5)
         diagnostics(srn, val, bos, token_bytes)
+        if args.dynamic:
+            remote(srn,val,bos,token_bytes)
 
 
 if __name__ == "__main__":

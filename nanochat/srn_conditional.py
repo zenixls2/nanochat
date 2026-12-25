@@ -35,12 +35,17 @@ class Conditional(SRN):
         Z = D @ self.b.T
         p = self.pi.expand(len(x), -1)
         A = self.operator()
+        if hasattr(self, "route"):
+            A = A*self.route[0]
+            jump = self.context(x[:, 1:])[1]
         rows = []
         for t in range(x.shape[1]):
             if t:
                 obs = self.b.T[x[:, t]] / Z[:, t-1]
                 # D(previous, observed) is shared across sites and cancels.
                 p = normalize(p * obs.repeat(1, self.k)) @ A
+                if hasattr(self, "route"):
+                    p = p+jump[:, t-1]
             rows.append(p.view(len(x), self.k, self.d).sum(1))
         logp = ((torch.stack(rows, 1)/Z @ self.b)*D).log()
         if targets is None:
@@ -56,6 +61,11 @@ class Conditional(SRN):
         pi, A, B, G, F = [mx.array(t.numpy()) for t in
                           (self.pi, self.operator(), self.b, self.gate, self.features(x))]
         ids = mx.array(y.T.contiguous().int().numpy())
+        dynamic = hasattr(self, "route")
+        if dynamic:
+            indices, jump = self.context(y[:, :-1])
+            J = mx.array(jump.transpose(0, 1).contiguous().numpy())
+            A = A*float(self.route[0])
         F = F.transpose(1, 0, 2).reshape(-1, G.shape[0])
         D = mx.exp(F @ mx.log(G))
         Z = D @ B.T
@@ -67,6 +77,8 @@ class Conditional(SRN):
             scales.append(raw.sum(-1, keepdims=True))
             left.append(raw/scales[-1])
             p = left[-1] @ A
+            if dynamic and t+1 < len(obs):
+                p = p+J[t]
         h = mx.ones_like(left[-1])
         gamma, right = [], []
         for t in reversed(range(len(obs))):
@@ -74,6 +86,8 @@ class Conditional(SRN):
             if t:
                 right.append(obs[t]*h/scales[t])
                 h = right[-1] @ A.T
+                if dynamic:
+                    h = h+(right[-1]*J[t-1]).sum(-1, keepdims=True)
         n = pi.size
         edges = A*(mx.stack(left[:-1]).reshape(-1, n).T @ mx.stack(right[::-1]).reshape(-1, n))
         edges = edges.reshape(self.k, self.d, self.k, self.d)
@@ -83,6 +97,15 @@ class Conditional(SRN):
         NG = mx.zeros_like(G.T).at[ids.flatten()].add(F).T
         counts = [gamma[-1].sum(0), edges.sum(2), edges.sum(1).transpose(2, 0, 1),
                   N, NG, B*(R.T @ D), F.T @ (D*(R @ B))]
+        if dynamic:
+            g = mx.stack(right[::-1]).reshape(-1, n)
+            ix = mx.array(indices.transpose(0,1).contiguous().int().numpy()).reshape(-1, len(self.lags))
+            U, V, w = [mx.array(v.numpy()) for v in (self.u, self.v, self.route)]
+            coord = U[ix]*w[None, 1:, None]
+            nr = coord*(g @ V.T)[:, None, :]
+            counts.extend([mx.concatenate([edges.sum().reshape(1), nr.sum((0,2))]),
+                           mx.zeros_like(U).at[ix.flatten()].add(nr.reshape(-1,U.shape[1])),
+                           V*(coord.sum(1).T @ g)])
         mx.eval(*counts)
         return [torch.from_numpy(np.array(v, copy=True)) for v in counts]
 
