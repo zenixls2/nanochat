@@ -78,3 +78,24 @@ The compiled filter uses the same full shifted-token × state prediction
 as R62 for gaps, with an identity restart. Checks compare two-token edge
 posterior to explicit enumeration, private M-step to FP64 counts, and
 one missing token to an all-token FP64 sum; no pruning or calculator.
+
+## Full first shard, 48,397 updates per arm
+
+Same 99,117,056 training positions per arm. Final checkpoint, one seed.
+Time includes interim evaluations. The sampled worker peak was 513 MiB.
+
+| model | scalars | BPB | seconds | private TV @8 | projected token TV @8 |
+|---|---:|---:|---:|---:|---:|
+| shared | 123904 | 3.063341 | 284.8 | 4.61e-12 | 1.72e-12 |
+| independent | 123648 | 3.070287 | 301.1 | 4.64e-4 | 1.27e-4 |
+| write | 124192 | 3.082451 | 351.9 | 1.46e-4 | 6.88e-5 |
+
+The write path transfers the private contrast to c (TV .04050 at step
+one, .0001153 at eight, 1.27e-7 at sixteen). It does not improve BPB.
+The early common-coordinate advantage also reverses: at step eight
+shared/independent common TV is .000398/.002262. The best R67 language
+score has the weakest private retention. These artificial interventions
+measure transport, not whether the preserved signal helps predict text.
+The previous R59 SRN still scores better (2.770771). Source and BPE
+hashes matched, all three edge/causality/future checks passed, and all
+final evaluations replayed from the saved weights.
