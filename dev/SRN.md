@@ -46,6 +46,60 @@ This is a falsifiable baseline, not an expectation of parity. Training stores
 O(batch * length * states + states² + sites * vocabulary) values, never a
 batch of vocabulary logits. Work is O(batch * length * states²).
 
+## R08–R14: [context-dependent emissions](SRN-emission.md)
+
+The conditional emission replaces the fixed convex hull while retaining
+full-state smoothing and gradient-free parameter updates.
+
+## R15–17: conditional Mac pilot
+
+Add `--bpe --steps 1024 --emission both` to the Mac command below. Choices:
+`trace` uses the low bit of each observed ID including BOS, `pair` uses the
+two base-32 digits, `both` uses all three gates. Omit `--emission` for the
+unchanged categorical baseline. `--flat-gates` fixes all gates at one.
+For CORE use `python -m scripts.srn_core RUN BUNDLE --both` for the frozen
+96-site combined model only. Keep run directories separate.
+
+WikiText-2, seed 42, same 2,097,152 sampled targets and 65,405 validation
+bytes as R06. Seconds are training only. Numerical rank counts singular
+values above 1e-5 times the largest; entropy rank is exp(entropy of the
+normalized singular values). Both use the final predictions of 414 rows.
+Delta is the change in final-target BPB after reversing earlier input IDs
+with BOS and the last input fixed. This also disrupts nearby syntax.
+
+| sites / gates | BPB | seconds | rank | entropy rank | delta |
+|---|---:|---:|---:|---:|---:|
+|96 original|2.7954|5.37|82|28.84|+.1941|
+|140 original|2.8242|7.54|81|23.94|+.2002|
+|96 flat GIS|2.7912|10.23|96|32.22|+.1541|
+|96 trace|2.7685|9.02|296|48.83|+.1808|
+|96 pair|2.7429|9.72|412|175.58|+.0914|
+|96 both|2.7338|10.44|414|162.93|+.0926|
+|1 both|3.0182|6.62|356|119.65|+.0056|
+
+The 96-site combined model has 184,896 entries vs 183,400 for 140 sites.
+GPT scored 2.3461. One site removes predictive dependence on the hidden
+chain. Rank rose but the history intervention weakened. This result is
+consistent with improved local prediction; it cannot establish reasoning.
+
+Online GIS averages data counts and rescales current model counts to the
+running row exposures, skipping unobserved gate rows. The first trace run
+stopped on an invalid weight. All reported conditional runs limit row log
+spread to 18 before exponentiation. Neither this bound nor the streaming
+approximation inherits the exact ascent theorem. MLX processes one 2048
+position training batch, never the full time × site × vocabulary tensor.
+Peak sampled RSS across completed training runs was 709.6 MiB.
+
+R17, frozen combined model selected by validation BPB: unofficial CORE
+0.005654 vs R07 0.014322 on 91,037 examples (22 tasks). Both got 0/48,706
+exact continuations. Same five empty-option boundary adjustments as R07.
+The 100-example cap per task gave 0.001994 vs 0.010820 and changes the
+few-shot pool. No model updates between evaluations. The integrity checks
+cover tiny enumerated paths and N/M, constant-factor parity, causality,
+one tiny ascent step, weight intervention and replay, plus CORE gold
+isolation and selected MLX vs torch comparisons. No exhaustive numerical
+equivalence claim for all prompts. This is a Mac-only experiment.
+
 ## Research pilot on Apple Silicon
 
 From the repository root in a Python environment with torch 2.9.1, numpy,

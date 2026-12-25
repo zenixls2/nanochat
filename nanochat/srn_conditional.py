@@ -1,0 +1,101 @@
+"""Mac pilot: conditional categorical SRN, full smoothing and GIS."""
+import mlx.core as mx
+import numpy as np
+import torch
+from .srn import SRN, normalize
+
+
+class Conditional(SRN):
+    def __init__(self, vocab, sites, controllers, length, bos, mode):
+        super().__init__(vocab, sites, controllers, length)
+        self.mode, self.bos = mode, bos
+        self.width = int(vocab**.5)
+        assert self.width**2 == vocab and mode in ("trace", "pair", "both")
+        self.pair = mode != "trace"
+        self.trace = mode != "pair"
+        self.order = 1 + 2*self.pair + self.trace
+        self.register_buffer("gate", torch.ones(2*self.width*self.pair + 2*self.trace, vocab))
+
+    def features(self, x):
+        parts = []
+        if self.pair:
+            for a in (x//self.width, x%self.width):
+                parts.append(torch.nn.functional.one_hot(a.long(), self.width).float())
+        if self.trace:
+            r = torch.zeros(len(x))
+            rows = []
+            for bit in (x.T%2):
+                r = (r+bit)*.5
+                rows.append(torch.stack([1-r, r], -1))
+            parts.append(torch.stack(rows, 1))
+        return torch.cat(parts, -1)
+
+    def forward(self, x, targets=None, loss_reduction="mean"):
+        D = (self.features(x) @ self.gate.log()).exp()
+        Z = D @ self.b.T
+        p = self.pi.expand(len(x), -1)
+        A = self.operator()
+        rows = []
+        for t in range(x.shape[1]):
+            if t:
+                obs = self.b.T[x[:, t]] / Z[:, t-1]
+                # D(previous, observed) is shared across sites and cancels.
+                p = normalize(p * obs.repeat(1, self.k)) @ A
+            rows.append(p.view(len(x), self.k, self.d).sum(1))
+        logp = ((torch.stack(rows, 1)/Z @ self.b)*D).log()
+        if targets is None:
+            return logp
+        loss = -logp.gather(-1, targets.clamp_min(0)[..., None]).squeeze(-1)
+        loss.masked_fill_(targets == -1, 0)
+        return loss if loss_reduction == "none" else loss.sum()/targets.ne(-1).sum().clamp_min(1)
+
+    def expected(self, y, metal=True):
+        assert metal and y.shape[1] >= 2
+        x = y.roll(1, 1)
+        x[:, 0] = self.bos
+        pi, A, B, G, F = [mx.array(t.numpy()) for t in
+                          (self.pi, self.operator(), self.b, self.gate, self.features(x))]
+        ids = mx.array(y.T.contiguous().int().numpy())
+        F = F.transpose(1, 0, 2).reshape(-1, G.shape[0])
+        D = mx.exp(F @ mx.log(G))
+        Z = D @ B.T
+        obs = mx.tile(B.T[ids]/Z.reshape(*ids.shape, self.d), (1, 1, self.k))
+        p = pi
+        left, scales = [], []
+        for t in range(len(obs)):
+            raw = p*obs[t]
+            scales.append(raw.sum(-1, keepdims=True))
+            left.append(raw/scales[-1])
+            p = left[-1] @ A
+        h = mx.ones_like(left[-1])
+        gamma, right = [], []
+        for t in reversed(range(len(obs))):
+            gamma.append(left[t]*h)
+            if t:
+                right.append(obs[t]*h/scales[t])
+                h = right[-1] @ A.T
+        n = pi.size
+        edges = A*(mx.stack(left[:-1]).reshape(-1, n).T @ mx.stack(right[::-1]).reshape(-1, n))
+        edges = edges.reshape(self.k, self.d, self.k, self.d)
+        W = mx.stack(gamma[::-1]).reshape(-1, self.k, self.d).sum(1)
+        R = W/Z
+        N = mx.zeros_like(B.T).at[ids.flatten()].add(W).T
+        NG = mx.zeros_like(G.T).at[ids.flatten()].add(F).T
+        counts = [gamma[-1].sum(0), edges.sum(2), edges.sum(1).transpose(2, 0, 1),
+                  N, NG, B*(R.T @ D), F.T @ (D*(R @ B))]
+        mx.eval(*counts)
+        return [torch.from_numpy(np.array(v, copy=True)) for v in counts]
+
+    def maximize(self, counts, delta=.001):
+        for a, c in zip((self.pi, self.t, self.s), counts[:3], strict=True):
+            a.copy_(normalize(c+delta))
+        for w, N, M in zip((self.b, self.gate), counts[3:5], counts[5:], strict=True):
+            # Repeated online GIS drives unused vocabulary entries below
+            # FP32 range. Bound the log spread before exponentiating.
+            logits = w.log()+((N+.001).log()-(M+.001).log())/self.order
+            centered = logits-logits.amax(-1, keepdim=True)
+            w.copy_(centered.clamp_min(-18).exp())
+            if w is self.b:
+                w.div_(w.sum(-1, keepdim=True))
+            if not torch.isfinite(w).all() or w.min() <= 0:
+                raise ArithmeticError("invalid conditional weight")

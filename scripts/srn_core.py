@@ -72,6 +72,22 @@ class Filter:
             return p, mx.stack(out)
         self.scan = mx.compile(scan)
         self.emit = mx.tile(self.b.T, (1, self.k))
+        self.conditional = hasattr(model, "gate")
+        if self.conditional:
+            assert model.mode == "both"
+            self.gate = mx.log(mx.array(model.gate.numpy()))
+            def scan_cond(p, x, a, e, z):
+                out = []
+                for i in range(32):
+                    out.append(p.reshape(-1, k, d).sum(1)/z[i])
+                    u = p*e[x[i]]/mx.tile(z[i], (1, k))
+                    p = (u/u.sum(1, keepdims=True))@a
+                return p, mx.stack(out)
+            self.scan_cond = mx.compile(scan_cond)
+
+    def factors(self, prev, trace):
+        g = self.gate
+        return mx.exp(g[prev//32]+g[32+prev%32]+g[64]*(1-trace[..., None])+g[65]*trace[..., None])
 
     def score(self, rows):
         # Predict seq[t+1] before observing it. Dropped leftmost element is
@@ -88,8 +104,23 @@ class Filter:
         p = mx.broadcast_to(self.pi, (n, self.pi.size))
         parts = []
         x = mx.array(ids)
+        if self.conditional:
+            prev = np.roll(ids, 1, axis=0)
+            prev[0, :len(rows)] = [s[0] for s,_ in rows]
+            trace = np.empty_like(prev, dtype=np.float32)
+            r = np.zeros(n, dtype=np.float32)
+            for t, bit in enumerate((prev%2).astype(np.float32)):
+                r = (r+bit)*.5
+                trace[t] = r
+            prev, trace = mx.array(prev), mx.array(trace)
         for i in range(0, length, 32):
-            p, q = self.scan(p, x[i:i+32], self.a, self.emit)
+            if self.conditional:
+                D = self.factors(prev[i:i+32], trace[i:i+32])
+                z = D.reshape(-1, 1024) @ self.b.T
+                p, q = self.scan_cond(p, x[i:i+32], self.a, self.emit, z.reshape(32,n,self.d))
+                mx.eval(p, q)
+            else:
+                p, q = self.scan(p, x[i:i+32], self.a, self.emit)
             parts.append(q)
             if i % 256 == 224:
                 mx.eval(p, *parts[-8:])
@@ -101,6 +132,9 @@ class Filter:
         outcomes = []
         for i in range(0, len(pos), 2048):
             prob = prior[i:i+2048] @ self.b
+            if self.conditional:
+                ix = at[i:i+2048]
+                prob = prob*self.factors(prev.flatten()[ix], trace.flatten()[ix])
             prob = prob/prob.sum(1, keepdims=True)
             y = target[i:i+2048]
             loss = -mx.log(mx.take_along_axis(prob, y[:, None], axis=1).flatten())
@@ -185,7 +219,7 @@ def task(tok, engine, data, meta, indices):
         rows, shifted = weighted_rows(render(tok, data, i, meta))
         empty += shifted
         width = max(len(s) for s,_ in rows)
-        if n and ((n+len(rows))*max(width, longest) > 131072 or n >= 512):
+        if n and ((n+len(rows))*max(width, longest) > 131072 or n >= (128 if engine.conditional else 512)):
             right += collect(group)
             group, n, longest = [], 0, 0
         group.append((i, rows))
@@ -198,6 +232,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("run", type=Path)
     p.add_argument("bundle", type=Path)
+    p.add_argument("--both", action="store_true")
     p.add_argument("--tasks", nargs="+", type=int, default=list(range(22)))
     p.add_argument("--cap", type=int, default=-1)
     p.add_argument("--part", nargs=2, type=int, default=(0, 1), metavar=("INDEX", "COUNT"))
@@ -209,12 +244,20 @@ def main():
     mx.set_cache_limit(64 << 20)
     verify(True)
     tok = restore(args.run/"bpe.json")
-    state = torch.load(args.run/"SRN.pt", weights_only=True)
-    model = SRN(1024, state["b"].shape[0], 2, 2048)
+    if args.both:
+        from nanochat.srn_conditional import Conditional
+        from scripts.srn_cond_checks import verify_conditional
+        verify_conditional("both")
+        state = torch.load(args.run/"Conditional.pt", weights_only=True)
+        model = Conditional(1024, 96, 2, 2048, tok.get_bos_token_id(), "both")
+    else:
+        state = torch.load(args.run/"SRN.pt", weights_only=True)
+        model = SRN(1024, state["b"].shape[0], 2, 2048)
     model.load_state_dict(state, strict=True)
     for v in model.buffers():
         assert (v>0).all()
-        torch.testing.assert_close(v.sum(-1), torch.ones_like(v[...,0]))
+        if v is not getattr(model, "gate", None):
+            torch.testing.assert_close(v.sum(-1), torch.ones_like(v[...,0]))
     check_causal(model, torch.tensor([[tok.get_bos_token_id(), 1, 7, 3]]))
     engine = Filter(model)
     validate(tok, model, engine)

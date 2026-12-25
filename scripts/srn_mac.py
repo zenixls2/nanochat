@@ -39,9 +39,13 @@ def main():
     parser.add_argument("--sites", type=int, default=96)
     parser.add_argument("--torch-srn", action="store_true")
     parser.add_argument("--bpe", action="store_true")
+    parser.add_argument("--emission", choices=("trace", "pair", "both"))
+    parser.add_argument("--flat-gates", action="store_true")
     args = parser.parse_args()
-    if args.steps <= 0 or not 2 <= args.sites <= 256:
-        parser.error("steps > 0 and 2..256 sites required")
+    if args.steps <= 0 or not 1 <= args.sites <= 256:
+        parser.error("steps > 0 and 1..256 sites required")
+    if args.flat_gates and not args.emission:
+        parser.error("--flat-gates requires --emission")
     torch.set_num_threads(4)
     torch.manual_seed(42)
     mx.set_cache_limit(64 << 20)
@@ -75,6 +79,14 @@ def main():
         token_bytes = torch.ones(257, dtype=torch.long)
         token_bytes[-1] = 0
     assert token_bytes.shape == (vocab,) and token_bytes[bos] == 0
+    if args.emission:
+        if not args.bpe or args.torch_srn:
+            parser.error("conditional pilot requires --bpe and MLX")
+        from nanochat.srn_conditional import Conditional
+        from scripts.srn_cond_checks import verify_conditional
+        verify_conditional(args.emission)
+        srn = Conditional(vocab, args.sites, 2, length, bos, args.emission)
+        print("emission", args.emission, "flat", args.flat_gates)
     # In torch a uint8 scalar comparison wraps the integer BOS 256 to 0.
     assert 0 <= int(train.min()) <= int(train.max()) < bos
     assert 0 <= int(val.min()) <= int(val.max()) < bos
@@ -109,12 +121,24 @@ def main():
         consumed += int(token_bytes[y].sum())
         tic = time.perf_counter()
         counts = srn.expected(y, metal=not args.torch_srn)
+        # Average the data statistics only. Model expectations must use
+        # current weights. Scale their row exposures to the running totals.
+        data_stats = counts[:5] if args.emission else counts
         if avg is None:
-            avg = counts
+            avg = data_stats
         else:
-            for a, b in zip(avg, counts):
+            for a, b in zip(avg, data_stats, strict=True):
                 a.lerp_(b, (step+1)**-.6)
-        srn.maximize(avg)
+        if args.emission:
+            expected = []
+            for a, m in zip(avg[3:], counts[5:], strict=True):
+                mass = m.sum(-1, keepdim=True)
+                expected.append(torch.where(mass>0, m*(a.sum(-1, keepdim=True)/mass.clamp_min(1e-30)), a))
+            srn.maximize(avg+expected)
+            if args.flat_gates:
+                srn.gate.fill_(1.)
+        else:
+            srn.maximize(avg)
         mid = time.perf_counter()
         opt.zero_grad(set_to_none=True)
         gpt(x, y).backward()
@@ -129,6 +153,15 @@ def main():
             model.load_state_dict(torch.load(path, weights_only=True))
             torch.testing.assert_close(model(x[:2]), expected)
     print("PASS weight replay; MLX peak MiB", mx.get_peak_memory()/2**20, "train bytes", consumed)
+    if args.bpe:
+        from scripts.srn_cond_checks import diagnostics
+        if args.flat_gates:
+            assert torch.equal(srn.gate, torch.ones_like(srn.gate))
+        if args.sites == 1 and args.emission:
+            # With a single site the latent prior must cancel identically.
+            direct = (srn.features(tx) @ srn.gate.log()+srn.b.log()).log_softmax(-1)
+            torch.testing.assert_close(srn(tx), direct, atol=1e-5, rtol=1e-5)
+        diagnostics(srn, val, bos, token_bytes)
 
 
 if __name__ == "__main__":
