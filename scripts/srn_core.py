@@ -74,6 +74,11 @@ class Filter:
         self.emit = mx.tile(self.b.T, (1, self.k))
         self.conditional = hasattr(model, "gate")
         self.dynamic = hasattr(model, "route")
+        self.retain = hasattr(model, "hold")
+        if self.retain:
+            self.jump = mx.array((model.u @ model.hold[:,:,1]).numpy())
+            self.routes = model.lag.tolist()
+            self.lags, self.bos = model.lags, model.bos
         if self.dynamic:
             self.a = self.a*float(model.route[0])
             self.jump = mx.array((model.u@model.v).numpy())
@@ -87,7 +92,12 @@ class Filter:
                 for i in range(32):
                     out.append(p.reshape(-1, k, d).sum(1)/z[i])
                     u = p*e[x[i]]/mx.tile(z[i], (1, k))
-                    p = (u/u.sum(1, keepdims=True))@a
+                    f = u/u.sum(1, keepdims=True)
+                    if self.retain:
+                        carry = f*jump[i]
+                        p = (f-carry)@a+carry
+                    else:
+                        p = f@a
                     if self.dynamic:
                         p = p+jump[i]
                 return p, mx.stack(out)
@@ -112,7 +122,7 @@ class Filter:
         p = mx.broadcast_to(self.pi, (n, self.pi.size))
         parts = []
         x = mx.array(ids)
-        if self.dynamic:
+        if self.dynamic or self.retain:
             history = mx.concatenate([mx.full((max(self.lags),n), self.bos, dtype=mx.int32), x])
         if self.conditional:
             prev = np.roll(ids, 1, axis=0)
@@ -128,7 +138,7 @@ class Filter:
                 D = self.factors(prev[i:i+32], trace[i:i+32])
                 z = D.reshape(-1, 1024) @ self.b.T
                 j = mx.array(0.)
-                if self.dynamic:
+                if self.dynamic or self.retain:
                     for lag,w in zip(self.lags,self.routes,strict=True):
                         u = i+max(self.lags)-lag
                         j = j+w*self.jump[history[u:u+32]]
@@ -249,6 +259,7 @@ def main():
     p.add_argument("bundle", type=Path)
     p.add_argument("--both", action="store_true")
     p.add_argument("--dynamic", action="store_true")
+    p.add_argument("--retain", action="store_true")
     p.add_argument("--tasks", nargs="+", type=int, default=list(range(22)))
     p.add_argument("--cap", type=int, default=-1)
     p.add_argument("--part", nargs=2, type=int, default=(0, 1), metavar=("INDEX", "COUNT"))
@@ -260,7 +271,15 @@ def main():
     mx.set_cache_limit(64 << 20)
     verify(True)
     tok = restore(args.run/"bpe.json")
-    if args.dynamic:
+    if args.retain:
+        from nanochat.srn_retain import Retain
+        from scripts.srn_retain_checks import verify_retain
+        from scripts.srn_cond_checks import verify_conditional
+        verify_conditional("both")
+        verify_retain()
+        state = torch.load(args.run/"Retain.pt", weights_only=True)
+        model = Retain(1024,96,2,2048,tok.get_bos_token_id())
+    elif args.dynamic:
         from nanochat.srn_dynamic import Dynamic
         from scripts.srn_dynamic_checks import verify_dynamic
         from scripts.srn_cond_checks import verify_conditional

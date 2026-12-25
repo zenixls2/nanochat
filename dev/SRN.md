@@ -295,3 +295,48 @@ Six independent preflights checked label isolation and MLX/PyTorch
 parity. Training checks include exhaustive transition statistics on
 64 tiny paths, causal prediction, checkpoint replay and a separate
 255-step affine power check. No speedup from powers is claimed on text.
+
+## R27–35: retaining the source pair
+
+[Specification and companion derivations](SRN-retention.md). Add
+`--bpe --emission both --retain --steps 1024` to the Mac pilot; select
+`--retain` in `scripts.srn_core`. This arm uses 229,956 scalar weights,
+including a learned carry probability for each of 32 coordinates and 192
+controller/site pairs. The MLX E-step credits both branches on a self-edge.
+No GPT parameters, labels from evaluation, or gradient training enter SRN.
+
+Training on the same 2,097,152 WikiText-2 targets took 13.13 s in SRN
+updates (50.8 MiB MLX peak; paired process sampled RSS 725 MiB). The
+65,405 validation bytes scored **2.771818 BPB** vs 2.837036 R26,
+2.733848 R15 and 2.346138 paired GPT. Forcing every transition through
+the recurrent operator after training scored 2.835268. This intervention
+measures reliance on carry; the independently trained R15 is the relevant
+baseline for whether adding carry helps. The frozen checkpoint SHA256 is
+`f7be5f7874a256e530a6b591b03d5a1cd8be855462e7a46a56bcd66fb3f0e622`.
+
+Running expected counts gave 22.38% carry and 71.44 effective sites
+(exponential entropy of site occupancy). The four lag probabilities were
+0.2590, 0.2529, 0.2446, 0.2435. Nearly uniform routing is compatible
+with ignoring the token content. Output entropy rank was 182.57/414.
+Reversing everything except BOS and the newest input raised final-token
+BPB by 0.099825. Matched prefix swaps on 414 final targets tell a
+different story. Positive deltas favor the real history:
+
+| Newest inputs held fixed | BPB delta | paired block jackknife SE |
+|---:|---:|---:|
+| 7 | 0.000539 | 0.000474 |
+| 15 | 0.000229 | 0.000202 |
+| 31 | 0.000232 | 0.000197 |
+
+Each of 23 blocks contains nine reciprocal pairs. These descriptive
+errors do not account for training seed variation or all document
+dependencies. The pilot does not establish a long-range gain. The
+identity branch keeps the two existing state factors; the pilot does
+not train a general permutation family or a deeper stack.
+
+Full unofficial CORE: **0.001685** over 22 tasks / 91,037 items, five
+shared boundary repairs, 0/48,706 exact continuations. Pool counts for
+each task before centering. All six guarded shards passed gold isolation,
+Torch/MLX parity and reference checks for permutation collapse, ordered
+evidence products and 255 identical steps. The latter tests measure
+algebraic equivalence on tiny matrices, not acceleration on real prompts.

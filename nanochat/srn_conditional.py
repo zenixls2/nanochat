@@ -35,6 +35,8 @@ class Conditional(SRN):
         Z = D @ self.b.T
         p = self.pi.expand(len(x), -1)
         A = self.operator()
+        if hasattr(self, "hold"):
+            stay = self.context(x[:, 1:])[1]
         if hasattr(self, "route"):
             A = A*self.route[0]
             jump = self.context(x[:, 1:])[1]
@@ -43,7 +45,12 @@ class Conditional(SRN):
             if t:
                 obs = self.b.T[x[:, t]] / Z[:, t-1]
                 # D(previous, observed) is shared across sites and cancels.
-                p = normalize(p * obs.repeat(1, self.k)) @ A
+                f = normalize(p * obs.repeat(1, self.k))
+                if hasattr(self, "hold"):
+                    q = stay[:, t-1]
+                    p = (f*(1-q)) @ A + f*q
+                else:
+                    p = f @ A
                 if hasattr(self, "route"):
                     p = p+jump[:, t-1]
             rows.append(p.view(len(x), self.k, self.d).sum(1))
@@ -62,6 +69,14 @@ class Conditional(SRN):
                           (self.pi, self.operator(), self.b, self.gate, self.features(x))]
         ids = mx.array(y.T.contiguous().int().numpy())
         dynamic = hasattr(self, "route")
+        retain = hasattr(self, "hold")
+        if retain:
+            indices, _ = self.context(y[:, :-1])
+            ix = mx.array(indices.transpose(0,1).contiguous().int().numpy()).reshape(-1,len(self.lags))
+            U, H, w = [mx.array(v.numpy()) for v in (self.u,self.hold,self.lag)]
+            coord = U[ix]*w[None,:,None]
+            C = coord.sum(1)
+            stay = (C @ H[:,:,1]).reshape(len(ids)-1,ids.shape[1],-1)
         if dynamic:
             indices, jump = self.context(y[:, :-1])
             J = mx.array(jump.transpose(0, 1).contiguous().numpy())
@@ -76,7 +91,10 @@ class Conditional(SRN):
             raw = p*obs[t]
             scales.append(raw.sum(-1, keepdims=True))
             left.append(raw/scales[-1])
-            p = left[-1] @ A
+            if retain and t+1 < len(obs):
+                p = (left[-1]*(1-stay[t])) @ A + left[-1]*stay[t]
+            else:
+                p = left[-1] @ A
             if dynamic and t+1 < len(obs):
                 p = p+J[t]
         h = mx.ones_like(left[-1])
@@ -86,10 +104,15 @@ class Conditional(SRN):
             if t:
                 right.append(obs[t]*h/scales[t])
                 h = right[-1] @ A.T
+                if retain:
+                    h = h*(1-stay[t-1])+right[-1]*stay[t-1]
                 if dynamic:
                     h = h+(right[-1]*J[t-1]).sum(-1, keepdims=True)
         n = pi.size
-        edges = A*(mx.stack(left[:-1]).reshape(-1, n).T @ mx.stack(right[::-1]).reshape(-1, n))
+        f = mx.stack(left[:-1]).reshape(-1,n)
+        g = mx.stack(right[::-1]).reshape(-1,n)
+        moving = f*(1-stay.reshape(-1,n)) if retain else f
+        edges = A*(moving.T @ g)
         edges = edges.reshape(self.k, self.d, self.k, self.d)
         W = mx.stack(gamma[::-1]).reshape(-1, self.k, self.d).sum(1)
         R = W/Z
@@ -97,6 +120,13 @@ class Conditional(SRN):
         NG = mx.zeros_like(G.T).at[ids.flatten()].add(F).T
         counts = [gamma[-1].sum(0), edges.sum(2), edges.sum(1).transpose(2, 0, 1),
                   N, NG, B*(R.T @ D), F.T @ (D*(R @ B))]
+        if retain:
+            go, keep = f*(g @ A.T), f*g
+            credit = go @ H[:,:,0].T + keep @ H[:,:,1].T
+            nr = coord*credit[:,None,:]
+            counts.extend([nr.sum((0,2)),
+                           mx.zeros_like(U).at[ix.flatten()].add(nr.reshape(-1,U.shape[1])),
+                           H*mx.stack([C.T @ go,C.T @ keep],axis=-1)])
         if dynamic:
             g = mx.stack(right[::-1]).reshape(-1, n)
             ix = mx.array(indices.transpose(0,1).contiguous().int().numpy()).reshape(-1, len(self.lags))
