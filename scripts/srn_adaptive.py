@@ -3,7 +3,7 @@ from pathlib import Path
 import sys,time
 import torch
 from nanochat.srn import normalize
-from scripts.srn_horizon import DoubleResidual,check,matrices
+from scripts.srn_horizon import load,check,matrices
 from scripts.srn_mac import read,pair
 from scripts.srn_bpe import restore
 
@@ -134,11 +134,7 @@ def main(root):
     torch.set_num_threads(4)
     tok = restore(root/"bpe.json")
     bos = tok.get_bos_token_id()
-    m = DoubleResidual(1024,96,2,64,bos,tilt=True)
-    m.load_state_dict(torch.load(root/"Residual.pt",weights_only=True))
-    m.double().eval()
-    for t in (m.pi,m.t,m.s,m.query,m.key,m.value):
-        t.div_(t.sum(-1,keepdim=True))
+    m = load(root,bos)
     verify(m)
     def tokens(split):
         return torch.tensor(tok.encode(read(root.parent,split).numpy().tobytes().decode()))

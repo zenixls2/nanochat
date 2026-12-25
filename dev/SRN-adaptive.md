@@ -77,3 +77,21 @@ the tail bound did not certify a global optimum. Stationarity outperforms
 all scanned depths while losing the starting site, consistent with a
 stronger prefix-based predictor. This result does not demonstrate chain
 reasoning or preservation of initial state. No CORE run.
+
+## R58 compact matched-budget run
+
+Pass `--compact` to `scripts.srn_deep` to use 16 sites, five controllers
+and four routes. R58's 96 × 2 becomes 16 × 5; both dimensions changed.
+122,720 stored scalars include a fixed 64-entry reference clock.
+The optional policy adds 8 cutoffs, 144 mixture coefficients and 9 integer
+decisions. With all 122,881 entries, the difference from the local
+122,922-parameter d2 GPT is 41 entries. This is a scalar budget comparison;
+the stationary endpoint itself ignores the outer time-state parameters.
+
+Same train positions, BPE digest, depth schedule and validation as R58.
+Fresh compact run: 9.45 s training, 78.16 MiB MLX peak, 646.9 MiB sampled
+process RSS. BPB at 0/8/16/144: 2.942535/2.777456/2.757539/2.749128;
+adaptive 2.761456 (12.70 reads), stationary 2.749126 versus large
+R58 2.687171 and prior local CPU GPT 2.346138. Timings exclude calibration
+and use different backends for GPT and SRN. Three guarded jobs passed,
+including the 16 × 5 dense fixture, causal and stationary checks.

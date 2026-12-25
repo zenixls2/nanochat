@@ -72,16 +72,24 @@ def matrices(m,x):
 
 
 @torch.inference_mode()
+def load(root,bos):
+    state = torch.load(root/"Residual.pt",weights_only=True)
+    k,sites,_ = state["t"].shape
+    assert (sites,k) in ((96,2),(16,5))
+    m = DoubleResidual(1024,sites,k,64,bos,tilt=True)
+    m.load_state_dict(state)
+    m.double().eval()
+    for t in (m.pi,m.t,m.s,m.query,m.key,m.value):
+        t.div_(t.sum(-1,keepdim=True))
+    return m
+
+
+@torch.inference_mode()
 def main(root):
     torch.set_num_threads(4)
     tok = restore(root/"bpe.json")
     bos = tok.get_bos_token_id()
-    m = DoubleResidual(1024,96,2,64,bos,tilt=True)
-    m.load_state_dict(torch.load(root/"Residual.pt",weights_only=True))
-    m.double().eval()
-    # Restore exact simplex constraints after promoting FP32.
-    for t in (m.pi,m.t,m.s,m.query,m.key,m.value):
-        t.div_(t.sum(-1,keepdim=True))
+    m = load(root,bos)
     check(m)
     text = read(root.parent,"validation").numpy().tobytes().decode()
     ids = torch.tensor(tok.encode(text))
