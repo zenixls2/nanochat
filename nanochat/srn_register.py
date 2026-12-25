@@ -31,13 +31,17 @@ def _apply(x,key,flat):
 
 def _gates(g,h,v):
     w = int(v**.5)
+    if len(g)==2*w:
+        return h//w,w+h%w
     return h//w,w+h%w,2*w+h%(len(g)-2*w)
 
 
 def _tables(b,g):
     h = mx.arange(len(b[0]))
-    i,j,k = _gates(g,h,len(h))
-    d = g[i]*g[j]*g[k]
+    i,j,*rest = _gates(g,h,len(h))
+    d = g[i]*g[j]
+    for k in rest:
+        d = d*g[k]
     return d,d@b.T
 
 
@@ -77,12 +81,16 @@ class RegisterFuture(Future):
         return norm((self.joint()*_apply(b,self.key,self.backward)).sum(-1))
 
 
-def moments(params,y):
+def moments(params,y,read=None):
     pi,a,value,key,query,b,g = params
     n,r = len(a),len(value)
     ids,h = y[1:],y[:-1]
     d,z = _tables(b,g)
     obs = b.T[ids]*d[h,ids][...,None]/z[h]
+    if read is not None:
+        weight,retrieved = read
+        base = weight*obs
+        obs = base+retrieved
     obs = mx.repeat(obs,r,axis=-1)
     bank = _bank(a,value,query)
     fwd,bwd = _flat(bank),_flat(bank.transpose(0,2,1))
@@ -112,24 +120,32 @@ def moments(params,y):
     hold = (same*mx.eye(n)[None,:,None,:]).sum(-1)
     write = (diag*mx.eye(r)[:,None,None,:]).sum(-1)
     move = (same*a[None,:,None,:]).sum(-1)
-    read = (same*value[None,None,:,:]).sum(-1)
-    cq = query*mx.stack([hold,move,write,read],-1).transpose(1,2,0,3)
+    read_count = (same*value[None,None,:,:]).sum(-1)
+    cq = query*mx.stack([hold,move,write,read_count],-1).transpose(1,2,0,3)
     q = query.transpose(2,0,1,3)
     ca = a*(same*q[...,1,None]).sum((0,2))
     cv = value*(same*q[...,3,None]).sum((0,1))
     post = mx.concatenate(gamma[::-1]).reshape(-1,n,r).sum(-1)
+    if read is not None:
+        inv = post.reshape(*base.shape)/(base+retrieved)
+        memory_scale = inv.sum(-1,keepdims=True)
+        post = (inv*base).reshape(-1,n)
     group = mx.zeros_like(z).at[h.flatten()].add(post)/z
     nb = mx.zeros_like(b.T).at[ids.flatten()].add(post).T
     mb = b*(group.T@d)
-    ng = mx.zeros_like(d).at[h.flatten(),ids.flatten()].add(mx.ones((ids.size,)))
+    mass = mx.ones((ids.size,)) if read is None else post.sum(-1)
+    ng = mx.zeros_like(d).at[h.flatten(),ids.flatten()].add(mass)
     mg = d*(group@b)
     def collect(x):
         out = mx.zeros_like(g)
         for row in _gates(g,mx.arange(len(d)),len(d)):
             out = out.at[row].add(x)
         return out
-    return (gamma[-1].sum(0,keepdims=True),ca,cv,ck,cq,nb,mb,collect(ng),collect(mg),
-            mx.log(mx.stack(scale)).sum())
+    stats = (gamma[-1].sum(0,keepdims=True),ca,cv,ck,cq,nb,mb,collect(ng),collect(mg),
+             mx.log(mx.stack(scale)).sum())
+    if read is None:
+        return stats
+    return stats,memory_scale,mass.reshape(*ids.shape,1)
 
 
 @mx.compile
