@@ -31,6 +31,11 @@ class Precision(Factor):
     def addresses(self,h):
         return (*super().addresses(h), 2*self.w+h%self.extra)
 
+    def future(self, prefix=()):
+        """Snapshot this model and condition on token IDs or None gaps."""
+        from .srn_future import Future
+        return Future(self).extend(prefix)
+
     def restart(self):
         if getattr(self,"key",None) == (id(self.a),self.rho,self.tol):
             return self.c
