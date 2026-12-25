@@ -6,6 +6,49 @@ answer programs, neural readout, diffusion or SFT. The reference is
 training iterations timed separately, report validation BPB as well.
 Run 6 averaged 0.262634 in 99 minutes. Local BPB cannot establish eligibility.
 
+## R46–54: repeated reads on ordered prefix pairs
+
+[EM derivation](SRN-query-em.md) · [diagnostic design](SRN-query-diagnostics.md)
+· [ordered variant and update](SRN-requery.md)
+
+```bash
+MODEL=srn-mac bash runs/speedrun.sh --data "$WIKI" --output "$OUT" \
+  --bpe --steps 1024 --emission both --loop query
+python -m scripts.srn_core "$OUT" "$BUNDLE" --query --tasks 1 2
+```
+
+Same R15 training positions, split and 96 sites. Four learned routes,
+learned depth per incoming site, strictly causal shifted key/value pairs.
+The depth prior starts at 94/3/2/1 percent. The online update includes
+a pseudocount of 0.1 per site in these proportions. Keys use the
+current batch ratio, exponent `0.5/(1+step)^0.25`. All SRN updates
+use expected counts or GIS. No GPT weights cross into the SRN.
+
+| model | weights | train seconds | validation BPB |
+|---|---:|---:|---:|
+| R54 | 288,064 | 15.09 | 2.758430 |
+| paired CPU GPT | 122,922 | 15.32 | 2.346138 |
+
+One run on M3, 2,097,152 training positions, 65,405 validation bytes.
+The SRN improves on R45 memory (2.981661) but trails R15 (2.733848).
+Predictive depth mass averaged over validation:
+99.7906%, 0.1047%, 0.0698%, 0.0349%. With each incoming prior held
+fixed under the fitted time filter, forced depths 0/1/2/3 score
+2.758208 / 3.103393 / 3.103337 / 3.103337 BPB. Incremental gains:
+−0.34518, +0.0000555, −0.000000219 (row jackknife SE 0.00348,
+0.00000518, 0.000000026). These interventions do not re-filter history.
+
+Swapping distant prefixes at lag 32 gives ΔBPB −4.55e−8
+(paired block SE 2.76e−7). Random unseen two-hop prompts with reversed
+destinations, identical token counts and shared suffix: zero of 512
+pairs correct in both directions at every depth and for the mixture.
+This is a zero-shot format stress test; no relation-specific training.
+With four routes, every positive-depth read lands in a hull of only
+four prefix distributions. Positive pseudocounts keep paths open but
+do not ensure useful depth. The checks compare dense powers, conditional
+likelihood, the four read-factor log scores by finite differences, causal
+masking, shifted labels, checkpoint replay and disjoint GPT storage.
+
 ## Derivation before implementation
 
 Can EM maximize the output in closed form? Yes for free categorical rows.

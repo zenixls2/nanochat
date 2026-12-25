@@ -43,7 +43,7 @@ def main():
     parser.add_argument("--flat-gates", action="store_true")
     parser.add_argument("--dynamic", action="store_true")
     parser.add_argument("--retain", action="store_true")
-    parser.add_argument("--loop", choices=("anchor","memory"))
+    parser.add_argument("--loop", choices=("anchor","memory","query"))
     parser.add_argument("--no-shrink", action="store_true")
     args = parser.parse_args()
     if args.loop and (args.retain or args.dynamic or args.flat_gates or args.emission!="both" or args.sites!=96):
@@ -98,7 +98,12 @@ def main():
         from scripts.srn_cond_checks import verify_conditional
         verify_conditional(args.emission)
         srn = Conditional(vocab, args.sites, 2, length, bos, args.emission)
-        if args.loop:
+        if args.loop == "query":
+            from nanochat.srn_query import Query
+            from scripts.srn_query_checks import verify_query
+            verify_query()
+            srn = Query(vocab,args.sites,2,length,bos)
+        elif args.loop:
             from nanochat.srn_loop import Loop
             from scripts.srn_loop_checks import verify_loop
             verify_loop(args.loop=="memory")
@@ -193,7 +198,10 @@ def main():
             direct = (srn.features(tx) @ srn.gate.log()+srn.b.log()).log_softmax(-1)
             torch.testing.assert_close(srn(tx), direct, atol=1e-5, rtol=1e-5)
         diagnostics(srn, val, bos, token_bytes)
-        if args.loop:
+        if args.loop == "query":
+            from scripts.srn_query_checks import diagnostics as query_diagnostics
+            query_diagnostics(srn,val,bos,token_bytes)
+        elif args.loop:
             from scripts.srn_loop_checks import diagnostics as loop_diagnostics
             loop_diagnostics(srn,avg,val,bos,token_bytes)
         if args.retain:

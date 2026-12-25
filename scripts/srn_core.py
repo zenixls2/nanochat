@@ -74,10 +74,15 @@ class Filter:
         self.emit = mx.tile(self.b.T, (1, self.k))
         self.conditional = hasattr(model, "gate")
         self.loop = hasattr(model, "clock")
+        self.query = hasattr(model, "query")
         if self.loop:
-            assert model.memory
-            self.read = mx.array(model.read.numpy())
-            self.kernel = self.read[:,0:1]*mx.array(model.kernel().numpy())
+            if self.query:
+                self.Q,self.K,self.C = [mx.array(v.numpy()) for v in
+                                        (model.query,model.key,model.clock)]
+            else:
+                assert model.memory
+                self.read = mx.array(model.read.numpy())
+                self.kernel = self.read[:,0:1]*mx.array(model.kernel().numpy())
             self.value = mx.array(model.value.numpy())
             def scan_loop(p,a,likelihood):
                 out = []
@@ -161,16 +166,31 @@ class Filter:
                         j = j+w*self.jump[history[u:u+32]]
                 if self.loop:
                     tokens = prev[i:i+32]
-                    key = 1.+7.*((tokens%4)[...,None]==mx.arange(4))
+                    if self.query:
+                        context = prev[i-1:i+31] if i else mx.concatenate([tokens[:1],tokens[:-1]])
+                        key = self.K.T[context]
+                    else:
+                        key = 1.+7.*((tokens%4)[...,None]==mx.arange(4))
                     vs = sums+mx.cumsum(key[...,None]*self.value[tokens][:,:,None,:],axis=0)
                     zs = denom+mx.cumsum(key,axis=0)
                     sums,denom = vs[-1],zs[-1]
                     H = (vs/zs[...,None]).reshape(-1,4,self.d)
                     e = self.b.T[x[i:i+32].flatten()]/z
-                    likelihood = e@self.kernel.T+(H*e[:,None,:]).sum(2)@self.read[:,1:].T
+                    if self.query:
+                        likelihood = e*self.C[:,0]
+                        for d in (1,2,3):
+                            e = (H*e[:,None,:]).sum(2)@self.Q.T
+                            likelihood = likelihood+e*self.C[:,d]
+                    else:
+                        likelihood = e@self.kernel.T+(H*e[:,None,:]).sum(2)@self.read[:,1:].T
                     p,orig = self.scan_loop(p,self.a,likelihood.reshape(32,n,self.d))
                     f = orig.reshape(-1,self.d)
-                    dest = f@self.kernel+((f@self.read[:,1:])[...,None]*H).sum(1)
+                    if self.query:
+                        dest = f*self.C[:,3]
+                        for d in (2,1,0):
+                            dest = f*self.C[:,d]+((dest@self.Q)[...,None]*H).sum(1)
+                    else:
+                        dest = f@self.kernel+((f@self.read[:,1:])[...,None]*H).sum(1)
                     q = (dest/z).reshape(32,n,self.d)
                     mx.eval(sums,denom)
                 else:
@@ -294,6 +314,7 @@ def main():
     p.add_argument("--dynamic", action="store_true")
     p.add_argument("--retain", action="store_true")
     p.add_argument("--loop", action="store_true")
+    p.add_argument("--query", action="store_true")
     p.add_argument("--tasks", nargs="+", type=int, default=list(range(22)))
     p.add_argument("--cap", type=int, default=-1)
     p.add_argument("--part", nargs=2, type=int, default=(0, 1), metavar=("INDEX", "COUNT"))
@@ -302,10 +323,18 @@ def main():
     if not 0 <= part < parts or (parts > 1 and args.cap > 0):
         p.error("parts are zero-based shards of uncapped data")
     torch.set_num_threads(2)
-    mx.set_cache_limit((16 if args.loop else 64) << 20)
+    mx.set_cache_limit((16 if args.loop or args.query else 64) << 20)
     verify(True)
     tok = restore(args.run/"bpe.json")
-    if args.loop:
+    if args.query:
+        from nanochat.srn_query import Query
+        from scripts.srn_query_checks import verify_query
+        from scripts.srn_cond_checks import verify_conditional
+        verify_conditional("both")
+        verify_query()
+        state = torch.load(args.run/"Query.pt",weights_only=True)
+        model = Query(1024,96,2,2048,tok.get_bos_token_id())
+    elif args.loop:
         from nanochat.srn_loop import Loop
         from scripts.srn_loop_checks import verify_loop
         from scripts.srn_cond_checks import verify_conditional
