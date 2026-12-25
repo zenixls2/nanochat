@@ -49,6 +49,19 @@ do not ensure useful depth. The checks compare dense powers, conditional
 likelihood, the four read-factor log scores by finite differences, causal
 masking, shifted labels, checkpoint replay and disjoint GPT storage.
 
+### Frozen CORE comparison
+
+All 22 tasks, 91,037 examples per model. Pool shard counts within each
+task before baseline centering. R45 memory scored 0.004800 and R54
+0.006420. Both had 0/48,706 exact continuations. PIQA improved from
+866 to 899 of 1,838, while CommonsenseQA fell from 255 to 239 of 1,221.
+Language identification fell from 2,526 to 2,502 of 10,000. This single
+run does not establish a reasoning advantage. Each model required five
+shared boundary repairs for empty multiple-choice continuations, so the
+comparison is unofficial. All shards passed gold isolation and long-scan
+parity checks. R54 checkpoint SHA256:
+`996cfda33b464a7e018b8dfcdebfb02531ae03a9aabb2818b6a520bb9d467dfe`.
+
 ## Derivation before implementation
 
 Can EM maximize the output in closed form? Yes for free categorical rows.
