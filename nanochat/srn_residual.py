@@ -41,7 +41,10 @@ class Residual(Depth):
             s = mx.array(self.accept.numpy())[ids.flatten()]
             Z = back(s)
         u = [emission.reshape(-1,self.d)]
-        for _ in range(3):
+        steps = getattr(self,"forced",3)
+        if hasattr(self,"forced"):
+            C = mx.broadcast_to((mx.arange(steps+1)==steps).astype(Q.dtype),(self.d,steps+1))
+        for _ in range(steps):
             u.append(back(s*u[-1])/Z)
         obs = sum(v*C[:,d] for d,v in enumerate(u))
         return obs.reshape(emission.shape),(ids,prev,Q,K,V,C,key,z,H,u,obs,s,Z)
@@ -50,7 +53,7 @@ class Residual(Depth):
         ids,prev,Q,K,V,C,key,z,H,u,obs,s,Z = aux
         f = W/obs
         depth = C*mx.stack([(f*v).sum(0) for v in u],axis=1)
-        g = f*C[:,3]
+        g = f*C[:,-1]
         nq,L = mx.zeros_like(Q),mx.zeros_like(H)
         yes,no = mx.zeros_like(f),mx.zeros_like(f)
         a = self.alpha
@@ -60,7 +63,7 @@ class Residual(Depth):
             nq = nq+a*(l.T@(H*r[:,None,:]).sum(2))
             L = L+b[...,None]*r[:,None,:]
             return (1-a)*l+(b[...,None]*H).sum(1)
-        for d in (2,1,0):
+        for d in reversed(range(len(u)-1)):
             accepted = pass_mass(g/Z,s*u[d])*s
             if hasattr(self,"accept"):
                 yes = yes+accepted*u[d]
@@ -69,6 +72,9 @@ class Residual(Depth):
         extra = [depth,Q*nq,*self.prefix_credit(ids,prev,K,V,key,z,H,L)]
         if hasattr(self,"accept"):
             extra.extend(mx.zeros_like(V).at[ids.flatten()].add(t) for t in (yes,no))
+        if hasattr(self,"forced"):
+            # The forced objective fits no entrance clock.
+            extra[0] = mx.zeros((self.d,4))
         return g*u[0],extra
 
     def update(self,counts,avg,step):
