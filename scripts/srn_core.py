@@ -73,6 +73,20 @@ class Filter:
         self.scan = mx.compile(scan)
         self.emit = mx.tile(self.b.T, (1, self.k))
         self.conditional = hasattr(model, "gate")
+        self.loop = hasattr(model, "clock")
+        if self.loop:
+            assert model.memory
+            self.read = mx.array(model.read.numpy())
+            self.kernel = self.read[:,0:1]*mx.array(model.kernel().numpy())
+            self.value = mx.array(model.value.numpy())
+            def scan_loop(p,a,likelihood):
+                out = []
+                for i in range(32):
+                    out.append(p.reshape(-1,k,d).sum(1))
+                    u = p*mx.tile(likelihood[i],(1,k))
+                    p = (u/u.sum(1,keepdims=True))@a
+                return p,mx.stack(out)
+            self.scan_loop = mx.compile(scan_loop)
         self.dynamic = hasattr(model, "route")
         self.retain = hasattr(model, "hold")
         if self.retain:
@@ -133,6 +147,9 @@ class Filter:
                 r = (r+bit)*.5
                 trace[t] = r
             prev, trace = mx.array(prev), mx.array(trace)
+        if self.loop:
+            sums = mx.zeros((n,4,self.d))
+            denom = mx.zeros((n,4))
         for i in range(0, length, 32):
             if self.conditional:
                 D = self.factors(prev[i:i+32], trace[i:i+32])
@@ -142,7 +159,22 @@ class Filter:
                     for lag,w in zip(self.lags,self.routes,strict=True):
                         u = i+max(self.lags)-lag
                         j = j+w*self.jump[history[u:u+32]]
-                p, q = self.scan_cond(p, x[i:i+32], self.a, self.emit, z.reshape(32,n,self.d), j)
+                if self.loop:
+                    tokens = prev[i:i+32]
+                    key = 1.+7.*((tokens%4)[...,None]==mx.arange(4))
+                    vs = sums+mx.cumsum(key[...,None]*self.value[tokens][:,:,None,:],axis=0)
+                    zs = denom+mx.cumsum(key,axis=0)
+                    sums,denom = vs[-1],zs[-1]
+                    H = (vs/zs[...,None]).reshape(-1,4,self.d)
+                    e = self.b.T[x[i:i+32].flatten()]/z
+                    likelihood = e@self.kernel.T+(H*e[:,None,:]).sum(2)@self.read[:,1:].T
+                    p,orig = self.scan_loop(p,self.a,likelihood.reshape(32,n,self.d))
+                    f = orig.reshape(-1,self.d)
+                    dest = f@self.kernel+((f@self.read[:,1:])[...,None]*H).sum(1)
+                    q = (dest/z).reshape(32,n,self.d)
+                    mx.eval(sums,denom)
+                else:
+                    p, q = self.scan_cond(p, x[i:i+32], self.a, self.emit, z.reshape(32,n,self.d), j)
                 mx.eval(p, q)
             else:
                 p, q = self.scan(p, x[i:i+32], self.a, self.emit)
@@ -244,7 +276,8 @@ def task(tok, engine, data, meta, indices):
         rows, shifted = weighted_rows(render(tok, data, i, meta))
         empty += shifted
         width = max(len(s) for s,_ in rows)
-        if n and ((n+len(rows))*max(width, longest) > 131072 or n >= (128 if engine.conditional else 512)):
+        limit = 64 if engine.loop else (128 if engine.conditional else 512)
+        if n and ((n+len(rows))*max(width, longest) > 131072 or n >= limit):
             right += collect(group)
             group, n, longest = [], 0, 0
         group.append((i, rows))
@@ -260,6 +293,7 @@ def main():
     p.add_argument("--both", action="store_true")
     p.add_argument("--dynamic", action="store_true")
     p.add_argument("--retain", action="store_true")
+    p.add_argument("--loop", action="store_true")
     p.add_argument("--tasks", nargs="+", type=int, default=list(range(22)))
     p.add_argument("--cap", type=int, default=-1)
     p.add_argument("--part", nargs=2, type=int, default=(0, 1), metavar=("INDEX", "COUNT"))
@@ -268,10 +302,18 @@ def main():
     if not 0 <= part < parts or (parts > 1 and args.cap > 0):
         p.error("parts are zero-based shards of uncapped data")
     torch.set_num_threads(2)
-    mx.set_cache_limit(64 << 20)
+    mx.set_cache_limit((16 if args.loop else 64) << 20)
     verify(True)
     tok = restore(args.run/"bpe.json")
-    if args.retain:
+    if args.loop:
+        from nanochat.srn_loop import Loop
+        from scripts.srn_loop_checks import verify_loop
+        from scripts.srn_cond_checks import verify_conditional
+        verify_conditional("both")
+        verify_loop(True)
+        state = torch.load(args.run/"Loop.pt",weights_only=True)
+        model = Loop(1024,96,2,2048,tok.get_bos_token_id(),True)
+    elif args.retain:
         from nanochat.srn_retain import Retain
         from scripts.srn_retain_checks import verify_retain
         from scripts.srn_cond_checks import verify_conditional

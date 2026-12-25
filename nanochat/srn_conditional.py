@@ -84,7 +84,10 @@ class Conditional(SRN):
         F = F.transpose(1, 0, 2).reshape(-1, G.shape[0])
         D = mx.exp(F @ mx.log(G))
         Z = D @ B.T
-        obs = mx.tile(B.T[ids]/Z.reshape(*ids.shape, self.d), (1, 1, self.k))
+        emission = B.T[ids]/Z.reshape(*ids.shape, self.d)
+        if hasattr(self,"clock"):
+            emission,aux = self.inner(x,emission)
+        obs = mx.tile(emission, (1, 1, self.k))
         p = pi
         left, scales = [], []
         for t in range(len(obs)):
@@ -115,6 +118,8 @@ class Conditional(SRN):
         edges = A*(moving.T @ g)
         edges = edges.reshape(self.k, self.d, self.k, self.d)
         W = mx.stack(gamma[::-1]).reshape(-1, self.k, self.d).sum(1)
+        if hasattr(self,"clock"):
+            W,extra = self.credit(W,aux)
         R = W/Z
         N = mx.zeros_like(B.T).at[ids.flatten()].add(W).T
         NG = mx.zeros_like(G.T).at[ids.flatten()].add(F).T
@@ -136,8 +141,13 @@ class Conditional(SRN):
             counts.extend([mx.concatenate([edges.sum().reshape(1), nr.sum((0,2))]),
                            mx.zeros_like(U).at[ix.flatten()].add(nr.reshape(-1,U.shape[1])),
                            V*(coord.sum(1).T @ g)])
+        if hasattr(self,"clock"):
+            counts.extend(extra)
         mx.eval(*counts)
-        return [torch.from_numpy(np.array(v, copy=True)) for v in counts]
+        result = [torch.from_numpy(np.array(v, copy=True)) for v in counts]
+        if hasattr(self,"clock"):
+            result[7:8] = self.unroll(result[7])
+        return result
 
     def maximize(self, counts, delta=.001):
         for a, c in zip((self.pi, self.t, self.s), counts[:3], strict=True):

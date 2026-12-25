@@ -43,8 +43,11 @@ def main():
     parser.add_argument("--flat-gates", action="store_true")
     parser.add_argument("--dynamic", action="store_true")
     parser.add_argument("--retain", action="store_true")
+    parser.add_argument("--loop", choices=("anchor","memory"))
     parser.add_argument("--no-shrink", action="store_true")
     args = parser.parse_args()
+    if args.loop and (args.retain or args.dynamic or args.flat_gates or args.emission!="both" or args.sites!=96):
+        parser.error("loop requires --emission both with 96 sites and no other transition variants")
     if args.retain and (args.dynamic or args.emission != "both" or args.flat_gates):
         parser.error("--retain requires --emission both and excludes --dynamic/--flat-gates")
     if args.no_shrink and not args.dynamic:
@@ -95,6 +98,11 @@ def main():
         from scripts.srn_cond_checks import verify_conditional
         verify_conditional(args.emission)
         srn = Conditional(vocab, args.sites, 2, length, bos, args.emission)
+        if args.loop:
+            from nanochat.srn_loop import Loop
+            from scripts.srn_loop_checks import verify_loop
+            verify_loop(args.loop=="memory")
+            srn = Loop(vocab,args.sites,2,length,bos,args.loop=="memory")
         if args.retain:
             from nanochat.srn_retain import Retain
             from scripts.srn_retain_checks import verify_retain, summarize
@@ -143,7 +151,7 @@ def main():
         # Average the data statistics only. Model expectations must use
         # current weights. Scale their row exposures to the running totals.
         data_stats = counts[:5] if args.emission else counts
-        if args.retain:
+        if args.retain or args.loop:
             avg = srn.update(counts, avg, step)
         elif args.dynamic:
             avg = srn.update(counts, avg, step, shrink=not args.no_shrink)
@@ -152,7 +160,7 @@ def main():
         else:
             for a, b in zip(avg, data_stats, strict=True):
                 a.lerp_(b, (step+1)**-.6)
-        if args.emission and not (args.dynamic or args.retain):
+        if args.emission and not (args.dynamic or args.retain or args.loop):
             expected = []
             for a, m in zip(avg[3:], counts[5:], strict=True):
                 mass = m.sum(-1, keepdim=True)
@@ -160,7 +168,7 @@ def main():
             srn.maximize(avg+expected)
             if args.flat_gates:
                 srn.gate.fill_(1.)
-        elif not (args.dynamic or args.retain):
+        elif not (args.dynamic or args.retain or args.loop):
             srn.maximize(avg)
         mid = time.perf_counter()
         opt.zero_grad(set_to_none=True)
@@ -185,6 +193,9 @@ def main():
             direct = (srn.features(tx) @ srn.gate.log()+srn.b.log()).log_softmax(-1)
             torch.testing.assert_close(srn(tx), direct, atol=1e-5, rtol=1e-5)
         diagnostics(srn, val, bos, token_bytes)
+        if args.loop:
+            from scripts.srn_loop_checks import diagnostics as loop_diagnostics
+            loop_diagnostics(srn,avg,val,bos,token_bytes)
         if args.retain:
             from scripts.srn_remote import evaluate
             summarize(srn,avg,val,bos,token_bytes)

@@ -340,3 +340,35 @@ each task before centering. All six guarded shards passed gold isolation,
 Torch/MLX parity and reference checks for permutation collapse, ordered
 evidence products and 255 identical steps. The latter tests measure
 algebraic equivalence on tiny matrices, not acceleration on real prompts.
+
+## R36–45: restore the immutable anchor within each token
+
+[Implementation specification](SRN-loop.md), [EM prefix correction](SRN-restart-em.md),
+[more general attention proposal](SRN-persistent.md). Mac flags:
+`--bpe --emission both --steps 1024 --loop anchor` or `--loop memory`.
+Use `--loop` in the CORE runner only for the memory checkpoint.
+Both pilots start from scratch on the same training positions as R15.
+The current wrapper uses four fixed positive key features, trainable
+site queries and trainable values. The prefix includes BOS and observed
+tokens only. The read is an alternative emission route, not a repeated
+query at every inner step. No time transition is replaced by the read.
+
+| Arm | scalars | update s | MLX peak MiB | BPB | no restart | zero loop |
+|---|---:|---:|---:|---:|---:|---:|
+| anchor | 194114 | 13.45 | 42.58 | 2.981065 | 2.982379 | 2.978442 |
+| memory | 292898 | 13.41 | 58.75 | 2.981661 | 2.982659 | 2.979721 |
+
+Both are worse than R15 (2.733848). The memory route took 6.03% of
+running posterior mass. Removing that route at inference scored 2.981669.
+Swapping distant prefixes with the last 31 inputs fixed changed final BPB
+by +0.00000674 (paired SE 0.00001374). These are single-seed results.
+
+The memory arm learned restart probability 0.503502. For 496 pairs of
+last-position priors from the first 32 validation rows, mean TV was
+0.032526 initially, 4.45e-10 after eight steps without restart, and
+0.016439 after eight steps with restart. The latter was unchanged to
+six decimals at depth 1024. Training used eight steps; deeper checks
+only examine the frozen auxiliary operator. FP64 serial vs powered
+error was below 1e-15. No corresponding benefit to long-range
+prediction was established. The frozen memory SHA256 is
+`6392580223040d4deccfb427becb8f07a6dce2a18979e64f34afe15718c0e0a2`.
