@@ -149,6 +149,8 @@ class Conditional(SRN):
             counts.append(-mx.mean(mx.log(mx.stack(scales))+mx.log(gate_y.reshape(*ids.shape,1))))
         mx.eval(*counts)
         result = [torch.from_numpy(np.array(v, copy=True)) for v in counts]
+        if getattr(self,"capture_edges",False):
+            self.edge_counts = torch.from_numpy(np.array(edges,copy=True))
         if hasattr(self,"clock"):
             result[7:8] = self.unroll(result[7])
         return result
