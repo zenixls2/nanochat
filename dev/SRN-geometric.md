@@ -30,3 +30,22 @@ log bounds and four active feature units. R61 had no QKV or acceptance:
 use the same damped categorical update for Q,V and Bernoulli acceptance;
 keys use a damped log count/exposure ratio re-normalized per key row.
 Key row scale cancels in prefix normalization. No global ascent claim.
+
+## Matched shard results
+
+Each arm trained independently on 48,397 × 2,048 targets with the R59
+ClimbMix stream and BPE hashes. Validation: 103,680 tokens / 262,007 bytes.
+
+| arm | step 24,576 BPB | final BPB | prefix swap Δbits/token | elapsed s |
+|---|---:|---:|---:|---:|
+| base | 3.113523 | 3.125162 | +0.000116 | 542.5 |
+| shared | 3.115723 | 3.133123 | +0.000201 | 664.4 |
+| write | 3.115429 | 3.132312 | +0.000200 | 648.6 |
+
+Step 24,576 is the lowest logged point in each curve; the saved models
+are final. Swapping shifted prefix positions 1–16 across examples had
+little effect on final 16-token loss. All three regress vs R59 (2.770771).
+Both the depth law and update changed; this comparison cannot isolate
+their effects. One seed, no uncertainty estimate. Guard, path checks,
+split checks and all three disk replays passed; sampled peak worker RSS
+531.4 MiB. R69 changes the marking law, not these saved results.
