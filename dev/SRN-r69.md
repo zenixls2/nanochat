@@ -349,3 +349,30 @@ counts to tiny rejection examples, verify the score identity and monitor
 effective proposal mass per successful draw. No bound here changes exact future closure or
 guarantees better generalization. Infinite geometric credit with finite
 doubling remains an approximation to the E-step.
+
+## 9. Predeclared ClimbMix pilot
+
+`scripts/srn_row_train.py` compares `batch` (R68G GIS with capped
+credit), `quadratic` (section 5), and `protected` (section 3). All
+use the same deterministic base initialization, independent of earlier
+checkpoints. Each takes the first 512 consecutive 32×64 batches from
+the R59 training stream, or 1,048,576 targets. Score the same 262,007
+held-out bytes with the unchanged predictor; measure lagged prefix swaps
+at positions 48–63. The short run cannot establish full-shard ordering.
+
+Both memory variants use lambda=.99 per batch (half-life ~69 batches).
+Each stores 86 FP64 masses, 688 bytes including checkpoint resume;
+the batch control reserves the same zero buffer for schema consistency.
+Quadratic takes the full step without box clipping. Protected uses
+discounted past curvature only in its root, with 18 bisections and
+the R68G damping schedule and log box. No historical stationarity
+assumption is made. All arms retain current-batch categorical and
+acceptance updates, and use the section 6 polynomial marking on both
+the outer gaps and the inner reads. The old R68G runner is untouched.
+
+Before scoring, check against FP64 polynomial enumeration, compare
+the MLX inner counts to the infinite-law implementation within FP32
+tolerance, check one explicit quadratic center and the penalized scalar
+bound, causality, score agreement, exposure conservation and continuation
+after reload. Replay each saved model from disk. The rejection variants
+of section 7 are not part of this experiment.
