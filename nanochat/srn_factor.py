@@ -42,6 +42,9 @@ class Factor:
         self.b = draw(factors, sites, vocab)
         self.g = mx.ones((2*self.w, vocab))
 
+    def addresses(self, h):
+        return h//self.w, self.w+h%self.w
+
     def tables(self, x):
         # x contains only consumed inputs. Deduplication is a cache index.
         if (x.ndim != 2 or not x.size or x.dtype.kind not in "iu"
@@ -55,7 +58,9 @@ class Factor:
         h = mx.array(unique.astype(np.int32))
         ix = mx.array(ix.reshape(x.shape).astype(np.int32))
         u = joint(self.b)
-        d = self.g[h//self.w] * self.g[self.w+h%self.w]
+        d = mx.ones((len(h),self.v))
+        for row in self.addresses(h):
+            d = d*self.g[row]
         return u, d, d @ u.T, ix, h
 
     def prior(self):
@@ -81,20 +86,27 @@ class Factor:
             p = axis(p, self.a[f], f)
         return p
 
+    def restart(self):
+        return None
+
     def predict(self, x):
         """Batch by time, shifted inputs. No target argument."""
         u, d, z, ix, _ = self.tables(x)
         p, rows = self.prior(), []
+        c = self.restart()
         for t in range(x.shape[1]):
             pz = p.reshape(-1, u.shape[0])/z[ix[:, t]]
             rows.append((pz @ u)*d[ix[:, t]])
             if t+1 < x.shape[1]:
                 # Shared target gate cancels in the normalized filter.
                 obs = u.T[mx.array(x[:, t+1].astype(np.int32))]
-                p = self.move(norm(pz*obs).reshape(-1, *self.shape))
+                p = norm(pz*obs)
+                if c is not None:
+                    p = p @ c
+                p = self.move(p.reshape(-1, *self.shape))
         return mx.stack(rows, axis=1)
 
-    def expected(self, y):
+    def expected(self, y, *, collect=False):
         if y.ndim != 2 or not y.size or y.dtype.kind not in "iu" or y.min()<0 or y.max()>=self.v:
             raise ValueError("expected nonempty unpadded token rows")
         x = np.roll(y.astype(np.int32), 1, axis=1)
@@ -104,6 +116,7 @@ class Factor:
         batch, length = y.shape
         obs = (u.T[ids]/z[ix]*d[ix, ids][..., None]).reshape(length, batch, *self.shape)
         p, left, scales = self.prior(), [], []
+        loop = self.restart()
         heads, tails = [[] for _ in range(self.f)], [[] for _ in range(self.f)]
         for t in range(length):
             raw = p*obs[t]
@@ -112,6 +125,8 @@ class Factor:
             left.append(raw/c)
             if t+1 < length:
                 p = left[-1]
+                if loop is not None:
+                    p = (p.reshape(batch,-1) @ loop).reshape(p.shape)
                 for f in range(self.f):
                     heads[f].append(columns(p, f))
                     p = axis(p, self.a[f], f)
@@ -120,6 +135,8 @@ class Factor:
             gamma.append(left[t]*beta)
             if t:
                 beta = obs[t]*beta/scales[t]
+                if loop is not None:
+                    beta = (beta.reshape(batch,-1) @ loop.T).reshape(beta.shape)
                 for f in reversed(range(self.f)):
                     tails[f].append(columns(beta, f))
                     beta = axis(beta, self.a[f].T, f)
@@ -131,8 +148,12 @@ class Factor:
             totals = [mx.concatenate(l).T @ mx.concatenate(r[::-1])
                       for l,r in zip(heads, tails, strict=True)]
             edges = self.a*mx.stack(totals)
+            if loop is not None:
+                edges = edges/self.rho
         # One row per unique gate context, with no token-state-vocab cube.
         group = mx.zeros_like(z).at[ix.flatten()].add(w.reshape(-1, u.shape[0]))
+        if collect:
+            self.exposure = (h, group)
         r = group/z
         joint_m = (u*(r.T @ d)).reshape(*self.shape, self.v)
         n, m = [], []
@@ -144,7 +165,10 @@ class Factor:
         mg = d*(r @ u)
         ng = mx.zeros_like(d).at[ix.flatten(), ids.flatten()].add(mx.ones((ids.size,)))
         def gates(values):
-            return mx.zeros_like(self.g).at[h//self.w].add(values).at[self.w+h%self.w].add(values)
+            out = mx.zeros_like(self.g)
+            for row in self.addresses(h):
+                out = out.at[row].add(values)
+            return out
         return (initial, edges, mx.stack(n), mx.stack(m), gates(ng), gates(mg),
                 mx.log(mx.stack(scales)).sum())
 
@@ -155,12 +179,12 @@ class Factor:
             total = counts.sum(-1, keepdims=True)
             return old*(1-eta) + eta*mx.where(total>0, counts/mx.where(total>0,total,1), old)
         def gis(old, n, m):
-            s = mx.log(old) + eta/(self.f+2)*(mx.log(n+eps)-mx.log(m+eps))
+            s = mx.log(old) + eta/(self.f+len(self.addresses(0)))*(mx.log(n+eps)-mx.log(m+eps))
             return mx.exp(s-s.max(-1,keepdims=True))
         i, a, nb, mb, ng, mg, ll = stats
         params = mle(self.pi,i), mle(self.a,a), gis(self.b,nb,mb), gis(self.g,ng,mg)
         low = sum(mx.min(mx.log(p)) for p in (params[2][f] for f in range(self.f)))
-        low = low + mx.min(mx.log(params[3][:self.w])) + mx.min(mx.log(params[3][self.w:]))
+        low = low + sum(mx.min(mx.log(params[3][row])) for row in self.addresses(mx.arange(self.v)))
         ok = mx.stack([mx.all(mx.isfinite(p) & (p>0)) for p in params]
                       + [mx.isfinite(ll), low > -80])
         if not mx.all(ok).item():
