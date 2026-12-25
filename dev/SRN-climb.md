@@ -29,3 +29,22 @@ not a fitted scaling law or full speedrun. The checks cover corpus
 digests, split separation by exact document, target shifting, causal
 predictions, dense likelihood, equilibrium, head intervention and
 disjoint weights. They cannot rule out all near-duplicate text.
+
+## R59 results on Apple M3
+
+| Targets seen | GPT BPB | SRN depth 16 BPB | SRN equilibrium BPB |
+|---:|---:|---:|---:|
+| 33,554,432 | 2.258312 | 2.795688 | — |
+| 92,274,688 | 2.208171 | 2.757683 | 2.761195 |
+| 99,117,056 | 2.207066 | 2.770771 | 2.775402 |
+
+At the final step the gap was 0.563705 bits/byte. The lowest sampled
+depth-16 BPB occurred at step 45,056. Relative to a uniform 1024-token
+reference, `(1036800 - 262007 * BPB) / stored_scalars` gives 3.73
+for GPT and 2.53 for depth 16. This ratio (1.47) measures validation
+code savings per scalar on this specific text and reference distribution.
+It cannot predict the SRN size required to match GPT.
+
+Update times were 573.5 s (CPU GPT) and 772.0 s (MLX SRN). Sampled
+worker peak RSS was 591.7 MiB, with 78.2 MiB peak MLX allocation.
+The guarded integrity checks and final checkpoint equality passed.
