@@ -75,7 +75,7 @@ def future(m,prefix,chunk=16):
         x = torch.tensor([[m.bos]+[0 if v is None else v for v in prefix]]*len(batch))
         if gaps:
             x[:,[i+1 for i in gaps]] = torch.tensor(batch)
-        p = run(m,x,16)[0].double()
+        p = (m.predict(x) if hasattr(m,"predict") else run(m,x,16)[0]).double()
         logw = p[:,:-1].gather(2,x[:,1:,None]).log().sum(1)
         accum = torch.logaddexp(accum,(logw+p[:,-1].log()).logsumexp(0))
     return accum.softmax(0)
