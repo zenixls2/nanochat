@@ -45,3 +45,48 @@ the site count. Increasing controller count alone cannot fix this bottleneck.
 This is a falsifiable baseline, not an expectation of parity. Training stores
 O(batch * length * states + states² + sites * vocabulary) values, never a
 batch of vocabulary logits. Work is O(batch * length * states²).
+
+## Research pilot on Apple Silicon
+
+From the repository root in a Python environment with torch 2.9.1, numpy,
+filelock, jinja2 and mlx 0.33.0:
+
+```bash
+MODEL=srn-mac bash runs/speedrun.sh --data /path/to/wikitext-fixtures --output /new/output/path
+```
+
+The input contract is two gzip JSON arrays of WikiText-2 strings
+(`train.json.gz`, `validation.json.gz`), pinned in `scripts/srn_mac.py`.
+These are external fixtures; no corpus, checkpoints or environment files
+are included in the fork. `--torch-srn` selects a CPU recurrence for comparison.
+MLX uses batched dense products and indexed additions, then transfers only
+the reduced counts to the host for the same M-step as PyTorch. The online
+update interpolates expected counts with step size (step+1)^(-0.6).
+Use a fresh output directory. Only final inference weights are saved.
+
+One small M3 run (fixed seed, FP32): 256 updates of 32 x 64 byte targets,
+uniform random offsets with replacement, the same batches for both models.
+Validation is the first 65,536 bytes of the separate validation split, with
+a fresh BOS per row. No test split, pretrained features, or external tools.
+
+| model | weight entries | BPB 0 | BPB 128 | BPB 256 | training seconds |
+|---|---:|---:|---:|---:|---:|
+| SRN 2 x 96, MLX E-step | 43,680 | 8.016 | 3.454 | 3.304 | 1.512 |
+| upstream GPT 2 x 32, CPU AdamW | 49,290 | 8.006 | 3.716 | 3.324 | 2.227 |
+
+Timings exclude shared sampling, validation and initialization. The CPU/GPU
+difference, single seed, byte vocabulary, short context, AdamW instead of
+MuonAdamW and tiny horizon preclude extrapolation. The gap shrank with
+training. These are not CORE scores. Tests cover brute-force path marginals,
+causal prefixes, readout intervention, MLX/torch counts and weight replay.
+
+## Experimental CUDA integration (not run)
+
+`MODEL=srn bash runs/speedrun.sh --sites 64 --controllers 2 --steps 5000`
+uses the upstream tokenizer and ClimbMix preparation, then torchrun on
+8 CUDA devices, reduces expected counts before each update, saves the
+base weights, and calls upstream validation BPB and full CORE. Defaults
+target 524,288 tokens/update, not a known compute-optimal horizon. This
+path requires the original speedrun infrastructure and separate validation
+before a competitive run. Sequence recurrence is still serial in time.
+Unset MODEL retains the original GPT pipeline, including SFT.
