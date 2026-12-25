@@ -8,7 +8,10 @@ class Future:
     def __init__(self, net):
         self.v = net.v
         self.u,self.g,self.z,_,_ = net.tables(np.arange(net.v,dtype=np.int32)[None,:])
-        self.t = net.move(net.restart().reshape(-1,*net.shape)).reshape(self.u.shape[0],-1)
+        initial = net.restart()
+        if initial is None:
+            initial = mx.eye(self.u.shape[0])
+        self.t = net.move(initial.reshape(-1,*net.shape)).reshape(self.u.shape[0],-1)
         self.w = net.prior().reshape(1,-1)
         self.last = net.bos
         self._joint = None
