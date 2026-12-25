@@ -376,3 +376,25 @@ tolerance, check one explicit quadratic center and the penalized scalar
 bound, causality, score agreement, exposure conservation and continuation
 after reload. Replay each saved model from disk. The rejection variants
 of section 7 are not part of this experiment.
+
+## 10. Pilot results
+
+| Update | BPB | prefix swap Δbits/token | TV | training s |
+|---|---:|---:|---:|---:|
+| Batch GIS | 3.194884 | +0.00002685 | .001651 | 6.90 |
+| Quadratic | 3.892718 | +0.00000826 | .001940 | 6.66 |
+| Protected GIS | 3.918821 | +0.00001153 | .001925 | 10.26 |
+
+Guard, independent FP64 polynomial checks, causal and exposure checks,
+split hashes, update checks and disk replay passed. Sampled worker peak
+535.7 MiB. Single seed, no uncertainty estimates. Larger TV here did
+not imply more predictive benefit. These updates underperform batch GIS
+by 0.698 and 0.724 BPB. No full-shard extrapolation.
+
+Scale diagnostic (illustrative, not a fitted estimate): under constant
+exposure C, L=4 and discount .99, H approaches 200C. If a coordinate's
+score is C/1024, the quadratic step approaches 1/204800 log units.
+Protected GIS adds damping after the curvature penalty. A useful next
+control is an ablation of penalty strength with identical eta and a
+measurement of actual log steps per frequency bin. The pilot alone
+does not isolate historical forgetting or the cause of R68G's late drift.
