@@ -80,6 +80,123 @@ MuonAdamW and tiny horizon preclude extrapolation. The gap shrank with
 training. These are not CORE scores. Tests cover brute-force path marginals,
 causal prefixes, readout intervention, MLX/torch counts and weight replay.
 
+## Research protocol R02–R07
+
+Use the same validation split, fixed seeds and `--steps 1024` at 96,
+128 and 192 sites. At 256 sites train 4096 steps and also report step
+1024 to isolate the capacity change. The GPT control has unchanged size.
+In R06 train a fresh 1024-entry nanochat RustBPE vocabulary on train only.
+Compare validation BPB at a fixed number of sampled token positions. BPE
+changes both bytes seen and effective context. Choose the lowest BPE SRN
+validation BPB **before** opening any CORE questions in R07. Keep separate
+weights and no feedback from either model to the other.
+
+R06 requires rustbpe, tiktoken. Use `--bpe --sites N --steps 1024` on
+the Mac pilot for N in 96, 128, 192, 256, each in its own directory.
+Token lengths are measured before UTF-8 decoding. The training data fits
+the tokenizer; the validation prefix ends at a complete 64-token row.
+`bpe.json` is a list of token byte strings in rank order encoded in hex.
+
+For R07 the Mac command is `python -m scripts.srn_core RUN eval_bundle.zip`
+with PyYAML and the archive from `scripts/base_eval.py`. Use `--tasks`
+with zero-based indices to split the run. The evaluator reads only the 22
+configured datasets, renders upstream prompts with the upstream few-shot
+seed and scores the continuation after causal filtering. The MLX filter
+batches rows, uses 32-step scans, and projects all 1,024 symbols only at
+scored positions. It checks agreement against PyTorch before opening
+the benchmark. The recurrent state can run beyond its 64-token training
+length; evaluation uses nanochat's 2,048-token left crop, treating the
+first position as the initial BOS slot. This is an extrapolation experiment.
+Score = unweighted mean of (accuracy - chance)/(1 - chance) over tasks.
+`--cap` is for debugging only. No competition results are implied.
+
+### Results on M3
+
+All rows use a 2-controller SRN and an independent two-layer, 32-wide
+GPT. Step 1024 uses 2,097,152 target positions. Times below are for the
+training portions through step 1024 (MLX E-step vs CPU PyTorch).
+
+|run|vocabulary|sites|SRN BPB|GPT BPB|SRN seconds|GPT seconds|
+|---|---|---:|---:|---:|---:|---:|
+|R02|byte|96|3.1577|2.8285|5.24|7.99|
+|R03|byte|128|3.1186|2.8285|6.12|8.02|
+|R04|byte|192|3.1442|2.8285|7.69|7.90|
+|R05|byte|256|3.1763|2.8285|8.67|7.95|
+|R06|BPE|96|2.7954|2.3461|5.39|12.18|
+|R06|BPE|128|2.8107|2.3461|6.20|12.04|
+|R06|BPE|192|2.8544|2.3461|8.17|12.11|
+|R06|BPE|256|2.8692|2.3461|9.33|12.11|
+
+The R01 ordering had reversed by step 512. R05 at 4096 steps gave
+3.1148 vs 2.5861 BPB in 44.51 vs 31.77 s. R06 covers 5,317,310 sampled
+training bytes and 65,405 validation bytes. R06 GPT outputs were identical
+across SRN sizes (identical GPT checkpoint hashes), so these are paired
+controls, not four seeds. R07 selection: 96 sites, 117,312 weight entries,
+checkpoint SHA256 `26e0793fa5e3efa7b102a099bc923be3afe1bf6053a407668aac1126f56b3703`.
+The tokenizer and split are shared, model weights never are.
+
+### R07 held-out CORE research result
+
+The selected frozen SRN reached **0.014322** over 22 tasks (91,037
+examples, no task cap). The competitive target is >0.256525. This is a
+Mac research measurement with a small vocabulary and **one scoring
+deviation**, not an official leaderboard entry. On one ARC-Easy and four
+PIQA examples the longest common prefix consumes an entire choice. The
+upstream mean over zero tokens would be NaN. For those examples, move
+the scoring boundary back one token for *all* choices, without using gold.
+Changing all five outcomes can move the macro score by at most 0.000224.
+Gold labels are read only for few-shot examples and final grading.
+
+| task | correct | total |
+|---|---:|---:|
+|HellaSwag zero-shot|2534|10042|
+|Jeopardy|0|2117|
+|Wikidata|0|20321|
+|ARC Easy|612|2376|
+|ARC Challenge|290|1172|
+|COPA|43|100|
+|CommonsenseQA|492|1221|
+|PIQA|950|1838|
+|OpenBookQA|104|500|
+|LAMBADA|0|5153|
+|HellaSwag 10-shot|2534|10042|
+|Winograd|137|273|
+|Winogrande|613|1267|
+|Dyck languages|0|1000|
+|LSAT AR|57|230|
+|CS algorithms|0|1320|
+|Operators|0|210|
+|Repeat copy logic|0|32|
+|SQuAD|0|10570|
+|CoQA|0|7983|
+|BoolQ|2033|3270|
+|Language identification|2502|10000|
+
+All nine exact continuation tasks scored zero. HellaSwag gave the same
+aggregate accuracy with and without demonstrations. This does not establish
+identical per-example decisions. No paired GPT CORE run or 8-H100 timing.
+The MLX path was compared to torch on synthetic cases for all three task
+types and a long scan. Full-corpus bitwise equivalence was not tested.
+
+### MPS precision control
+
+On macOS with MPS, run `python -m scripts.srn_mps DATA RUN/bpe.json`
+in separate processes with `NANOCHAT_DTYPE=float32` or `bfloat16` and
+CPU fallback disabled. Same R06 GPT architecture, seed, batches and
+1,024 AdamW steps. The tokenizer is the only artifact reused.
+
+| compute | BPB | s | tokens/s after step 64 | tensor MiB | driver MiB | RSS MiB |
+|---|---:|---:|---:|---:|---:|---:|
+| FP32 | 2.3461 | 11.17 | 233203 | 43.34 | 92.94 | 636.6 |
+| BF16 | 2.3647 | 11.72 | 208981 | 34.21 | 116.88 | 662.5 |
+
+Training time here includes sampling and transfer. Memory figures are
+sampled maxima, not additive. Tensors and driver usage were sampled after
+forward and optimizer steps, RSS externally over the entire worker. BF16
+saved 21% of live tensor bytes here, without reducing driver memory or
+RSS. This single small-model run does not establish the effect on d12.
+The SRN EM recurrence remains in FP32.
+
 ## Experimental CUDA integration (not run)
 
 `MODEL=srn bash runs/speedrun.sh --sites 64 --controllers 2 --steps 5000`

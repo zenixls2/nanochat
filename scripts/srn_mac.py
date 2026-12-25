@@ -25,9 +25,9 @@ def read(root, split):
     return torch.frombuffer(bytearray(text), dtype=torch.uint8)
 
 
-def pair(y):
+def pair(y, bos=256):
     x = y.roll(1, 1)
-    x[:, 0] = 256
+    x[:, 0] = bos
     return x, y
 
 
@@ -38,6 +38,7 @@ def main():
     parser.add_argument("--steps", type=int, default=256)
     parser.add_argument("--sites", type=int, default=96)
     parser.add_argument("--torch-srn", action="store_true")
+    parser.add_argument("--bpe", action="store_true")
     args = parser.parse_args()
     if args.steps <= 0 or not 2 <= args.sites <= 256:
         parser.error("steps > 0 and 2..256 sites required")
@@ -47,8 +48,9 @@ def main():
     assert mx.default_device() == mx.gpu
     verify(True)
     length, batch = 64, 32
-    srn = SRN(257, args.sites, 2, length)
-    gpt = GPT(GPTConfig(sequence_len=length, vocab_size=257, n_layer=2,
+    vocab = 1024 if args.bpe else 257
+    srn = SRN(vocab, args.sites, 2, length)
+    gpt = GPT(GPTConfig(sequence_len=length, vocab_size=vocab, n_layer=2,
                         n_embd=32, n_head=1, n_kv_head=1, window_pattern="L"),
               pad_vocab_size_to=1)
     gpt.init_weights()
@@ -62,21 +64,38 @@ def main():
         gpt.lm_head.weight.copy_(saved)
     print("PASS GPT: causal prefix, head intervention, per-token CE")
     train = read(args.data, "train")
-    val = read(args.data, "validation")[:65536].long().view(-1, length)
-    token_bytes = torch.ones(257, dtype=torch.long)
-    token_bytes[-1] = 0
+    val = read(args.data, "validation")
+    args.output.mkdir(parents=True, exist_ok=False)
+    if args.bpe:
+        from scripts.srn_bpe import build
+        train, val, token_bytes, bos = build(train, val, args.output/"bpe.json")
+    else:
+        bos = 256
+        val = val[:65536].long().view(-1, length)
+        token_bytes = torch.ones(257, dtype=torch.long)
+        token_bytes[-1] = 0
+    assert token_bytes.shape == (vocab,) and token_bytes[bos] == 0
+    # In torch a uint8 scalar comparison wraps the integer BOS 256 to 0.
+    assert 0 <= int(train.min()) <= int(train.max()) < bos
+    assert 0 <= int(val.min()) <= int(val.max()) < bos
+    tx, ty = pair(val[:2], bos)
+    assert (tx[:, 0] == bos).all() and torch.equal(tx[:, 1:], ty[:, :-1])
+    assert not ({a.data_ptr() for a in srn.buffers()} & {p.data_ptr() for p in gpt.parameters()})
+    check_causal(srn, tx)
+    check_causal(gpt, tx)
+    print("PASS disjoint model storage, shifted targets and causal BPE/byte paths")
     opt = torch.optim.AdamW(gpt.parameters(), lr=.004)
     rng = torch.Generator().manual_seed(81)
-    print("sites", args.sites, "training bytes", batch*length*args.steps,
+    print("sites", args.sites, "training targets", batch*length*args.steps,
           "SRN weights", sum(t.numel() for t in srn.buffers()),
           "GPT weights", sum(t.numel() for t in gpt.parameters()))
     elapsed = [0., 0.]
     avg = None
-    args.output.mkdir(parents=True, exist_ok=False)
+    consumed = 0
     for step in range(args.steps+1):
-        if step in (0, args.steps//2, args.steps):
+        if step in (0, args.steps//2, 1024, args.steps):
             for j, model in enumerate((srn, gpt)):
-                samples = [pair(b) for b in val.split(batch)]
+                samples = [pair(b, bos) for b in val.split(batch)]
                 model.eval()
                 score = evaluate_bpb(model, samples, len(samples), token_bytes)
                 assert math.isfinite(score)
@@ -86,7 +105,8 @@ def main():
         if step == args.steps:
             break
         start = torch.randint(len(train)-length+1, (batch, 1), generator=rng)
-        x, y = pair(train[start+torch.arange(length)].long())
+        x, y = pair(train[start+torch.arange(length)].long(), bos)
+        consumed += int(token_bytes[y].sum())
         tic = time.perf_counter()
         counts = srn.expected(y, metal=not args.torch_srn)
         if avg is None:
@@ -108,7 +128,7 @@ def main():
             expected = model(x[:2])
             model.load_state_dict(torch.load(path, weights_only=True))
             torch.testing.assert_close(model(x[:2]), expected)
-    print("PASS weight replay; MLX peak MiB", mx.get_peak_memory()/2**20)
+    print("PASS weight replay; MLX peak MiB", mx.get_peak_memory()/2**20, "train bytes", consumed)
 
 
 if __name__ == "__main__":
