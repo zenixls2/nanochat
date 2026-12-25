@@ -41,6 +41,9 @@ class Query(Conditional):
             nq = nq+g.T@(H*u[d][:,None,:]).sum(2)
             L = L+b[...,None]*u[d][:,None,:]
             g = f*C[:,d]+(b[...,None]*H).sum(1)
+        return g*u[0],[depth,Q*nq,*self.prefix_credit(ids,prev,K,V,key,z,H,L)]
+
+    def prefix_credit(self,ids,prev,K,V,key,z,H,L):
         back = mx.cumsum(L.reshape(*z.shape,self.d)/z[...,None],axis=0,reverse=True)
         v = (key[...,None]*back).sum(2)
         nv = V*mx.zeros_like(V).at[ids.flatten()].add(v.reshape(-1,self.d))
@@ -48,7 +51,7 @@ class Query(Conditional):
             return mx.zeros_like(K.T).at[prev.flatten()].add((key*a).reshape(-1,K.shape[0])).T
         nk = by_key((back*V[ids][:,:,None,:]).sum(3))
         mk = by_key(mx.cumsum((L*H).sum(2).reshape(z.shape)/z,axis=0,reverse=True))
-        return g*u[0],[depth,Q*nq,nv,nk,mk]
+        return nv,nk,mk
 
     def unroll(self,depth):
         # Conditional.expected's optional inner-clock hook.
@@ -79,6 +82,13 @@ class Query(Conditional):
         key = self.key.T[prev]
         return (key[...,None]*self.value[x][:,:,None,:]).cumsum(1)/key.cumsum(1)[...,None]
 
+    def operators(self,h,token):
+        def read(a):
+            return ((a@self.query)[...,None]*h).sum(1)
+        def likelihood(u):
+            return (h*u[:,None,:]).sum(2)@self.query.T
+        return read,likelihood
+
     def forward(self,x,targets=None,loss_reduction="mean",diagnose=False):
         D = (self.features(x)@self.gate.log()).exp()
         Z = D@self.b.T
@@ -88,9 +98,7 @@ class Query(Conditional):
         rows,forced,usage = [],[],[]
         for t in range(x.shape[1]):
             prior = p.reshape(len(x),self.k,self.d).sum(1)
-            h = H[:,t]
-            def read(a):
-                return ((a@self.query)[...,None]*h).sum(1)
+            read,likelihood = self.operators(H[:,t],x[:,t])
             dest = prior*self.clock[:,3]
             for d in (2,1,0):
                 dest = read(dest)+prior*self.clock[:,d]
@@ -105,7 +113,7 @@ class Query(Conditional):
                 u = self.b.T[x[:,t+1]]/Z[:,t]
                 obs = u*self.clock[:,0]
                 for d in (1,2,3):
-                    u = (h*u[:,None,:]).sum(2)@self.query.T
+                    u = likelihood(u)
                     obs = obs+u*self.clock[:,d]
                 p = normalize(p*obs.repeat(1,self.k))@A
         lp = (((torch.stack(rows,1)/Z)@self.b)*D).log()

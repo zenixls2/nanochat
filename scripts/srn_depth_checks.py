@@ -56,3 +56,71 @@ def compare(model,val,bos,lengths,stage):
     finally:
         model.clock.copy_(saved)
     print("full-filter BPB [calibrated,stage1,uniform,0,1,2,3]",totals)
+
+
+def verify_residual():
+    from nanochat.srn_residual import Residual
+    from nanochat.srn import normalize
+    x = torch.tensor([[3,0,1,2],[3,2,0,1]])
+    y = torch.tensor([[0,1,2,0],[2,0,1,1]])
+    m = Residual(4,2,2,4,3,2,tilt=True)
+    base = Depth(4,2,2,4,3,2)
+    m.alpha = 1.
+    torch.testing.assert_close(m(x),base(x))
+    for t,c in zip(m.expected(y)[:8],base.expected(y)[:8],strict=True):
+        torch.testing.assert_close(t,c)
+    m.alpha = .125
+    plain = Residual(4,2,2,4,3,2)
+    torch.testing.assert_close(m(x),plain(x))
+    for t,c in zip(m.expected(y)[:8],plain.expected(y)[:8],strict=True):
+        # Rejected draws change proposal counts, but leave the score unchanged.
+        torch.testing.assert_close(t,c)
+    m.accept.copy_(torch.linspace(.15,.85,8).reshape(4,2))
+    assert not torch.allclose(m(x),plain(x))
+    for model in (plain,m):
+        check_causal(model,x)
+        lp = model(x)
+        for seq,row in zip(x,lp,strict=True):
+            p = model.pi
+            for t in range(len(seq)):
+                tok = seq[:t+1]
+                k = normalize(model.key[:,torch.cat([tok[:1],tok[:-1]])])
+                B = .875*torch.eye(2)+.125*model.query@k@model.value[tok]
+                P = normalize(B*m.accept[tok[-1]]) if model is m else B
+                E = sum(torch.linalg.matrix_power(P,d) for d in range(4))@model.b/4
+                torch.testing.assert_close(p.view(2,2).sum(0)@E,row[t].exp())
+                if t+1<len(seq):
+                    p = normalize(p*E[:,seq[t+1]].repeat(2))@model.operator()
+        w = torch.tensor([.1,.2,.3,.4])
+        stats,loss = model.weighted(y,w)
+        def score():
+            values = []
+            for d in range(4):
+                model.clock.copy_(torch.eye(4)[d])
+                values.append(model(x,y))
+            model.clock.fill_(.25)
+            return torch.stack(values)
+        torch.testing.assert_close(score(),loss)
+        params = [model.query,model.value,model.key]
+        scores = [n-p*n.sum(1,keepdim=True) for p,n in zip(params[:2],stats[8:10])]
+        scores.append(stats[10]-stats[11])
+        if model is m:
+            yes,no = stats[12:]
+            torch.testing.assert_close(yes.sum(),(w@torch.arange(4).float())*y.numel())
+            params.append(m.accept)
+            scores.append(yes-(yes+no)*m.accept)
+        for p,g in zip(params,scores,strict=True):
+            old = p.clone()
+            direction = torch.arange(p.numel()).reshape_as(p).float().cos()
+            vals = []
+            for delta in (.01,-.01):
+                shift = delta*direction
+                p.copy_((old.logit()+shift).sigmoid() if p is getattr(model,"accept",None)
+                        else normalize(old*shift.exp()))
+                vals.append(-y.numel()*(w.double()@score().double()))
+            p.copy_(old)
+            torch.testing.assert_close(((vals[0]-vals[1])/.02).float(),(direction*g).sum(),
+                                       atol=.0004,rtol=.003)
+        model.update(model.expected(y),None,0)
+        assert not torch.allclose(model(x),lp)
+    print("PASS residual: dense powers, neutral tilt, causal filters, rejection scores and updates")

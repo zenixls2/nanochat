@@ -43,9 +43,10 @@ def main():
     parser.add_argument("--flat-gates", action="store_true")
     parser.add_argument("--dynamic", action="store_true")
     parser.add_argument("--retain", action="store_true")
-    parser.add_argument("--loop", choices=("anchor","memory","query","depth"))
+    parser.add_argument("--loop", choices=("anchor","memory","query","depth","additive","multiplicative"))
     parser.add_argument("--no-shrink", action="store_true")
     args = parser.parse_args()
+    depth_fit = args.loop in ("depth","additive","multiplicative")
     if args.loop and (args.retain or args.dynamic or args.flat_gates or args.emission!="both" or args.sites!=96):
         parser.error("loop requires --emission both with 96 sites and no other transition variants")
     if args.retain and (args.dynamic or args.emission != "both" or args.flat_gates):
@@ -98,15 +99,21 @@ def main():
         from scripts.srn_cond_checks import verify_conditional
         verify_conditional(args.emission)
         srn = Conditional(vocab, args.sites, 2, length, bos, args.emission)
-        if args.loop in ("query","depth"):
+        if args.loop=="query" or depth_fit:
             from nanochat.srn_query import Query
             from scripts.srn_query_checks import verify_query
             verify_query()
-            if args.loop=="depth":
+            if depth_fit:
                 from nanochat.srn_depth import Depth
                 from scripts.srn_depth_checks import verify_depth, compare
                 verify_depth()
                 srn = Depth(vocab,args.sites,2,length,bos)
+                if args.loop!="depth":
+                    from nanochat.srn_residual import Residual
+                    from scripts.srn_depth_checks import verify_residual
+                    verify_residual()
+                    srn = Residual(vocab,args.sites,2,length,bos,tilt=args.loop=="multiplicative")
+                    print("residual",args.loop,"alpha",srn.alpha)
             else:
                 srn = Query(vocab,args.sites,2,length,bos)
         elif args.loop:
@@ -144,7 +151,7 @@ def main():
     consumed = 0
     replay = []
     for step in range(args.steps+1):
-        if args.loop=="depth" and step==args.steps:
+        if depth_fit and step==args.steps:
             stage = srn.clock.clone()
             tic = time.perf_counter()
             gain = srn.calibrate(replay)
@@ -165,7 +172,7 @@ def main():
             break
         start = torch.randint(len(train)-length+1, (batch, 1), generator=rng)
         x, y = pair(train[start+torch.arange(length)].long(), bos)
-        if args.loop=="depth" and step>=args.steps-32:
+        if depth_fit and step>=args.steps-32:
             replay.append(y.clone())
         consumed += int(token_bytes[y].sum())
         tic = time.perf_counter()
@@ -215,9 +222,19 @@ def main():
             direct = (srn.features(tx) @ srn.gate.log()+srn.b.log()).log_softmax(-1)
             torch.testing.assert_close(srn(tx), direct, atol=1e-5, rtol=1e-5)
         diagnostics(srn, val, bos, token_bytes)
-        if args.loop=="depth":
+        if depth_fit:
             compare(srn,val,bos,token_bytes,stage)
-        if args.loop in ("query","depth"):
+            if args.loop!="depth":
+                if hasattr(srn,"accept"):
+                    saved = srn.accept.clone()
+                    srn.accept.fill_(.5)
+                    print("neutral tilt BPB",evaluate_bpb(srn,samples,len(samples),token_bytes))
+                srn.alpha = 1.
+                print("no residual BPB",evaluate_bpb(srn,samples,len(samples),token_bytes))
+                srn.alpha = .125
+                if hasattr(srn,"accept"):
+                    srn.accept.copy_(saved)
+        if args.loop=="query" or depth_fit:
             from scripts.srn_query_checks import diagnostics as query_diagnostics
             query_diagnostics(srn,val,bos,token_bytes)
         elif args.loop:
