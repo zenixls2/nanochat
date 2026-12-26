@@ -1,6 +1,8 @@
 # R72 — causal vector tables with an ordered probability transport
 
-At a fixed prefix t, site i carries a signed four-vector h[t,i,:], initially zero.
+At a fixed prefix t, site i carries a signed vector h[t,i,:], initially zero.
+The original `Vector(4)` control is defined below. `Vector(32)` is now the
+default; see the width extension before loading a checkpoint.
 Use the R70 weights, with s=accept[x_t]. For each round recompute
 
     q = rownorm(Q exp(h))
@@ -45,7 +47,7 @@ The full run uses 48,397 batches of 32 × 64 targets and uniform forced depth
 of 8192 and the final update. Retain best logged validation and terminal
 checkpoints separately and replay both. Compare terminal with terminal;
 the selected minimum is a validation statistic. To inspect a trained model,
-load its state into a fresh `Vector()` (depth 16) and call `vector_trace`
+load its state into a fresh `Vector(width)` (depth 16) and call `vector_trace`
 with shifted prefix IDs and an entrance distribution per position.
 
 Preflight checks compare zero-offset MLX counts to R70, enumerate three
@@ -53,3 +55,20 @@ ordered transitions at one position, test prefix causality and compare
 the MLX sequence loss against PyTorch at depths 0, 1, 3, 8 and 16. The gap
 check marginalizes all 1024 possibilities at one missing position.
 These checks do not establish general reasoning or arbitrary-gap tractability.
+
+## Width 32
+
+The paired GPT uses `n_embd=32, n_layer=2`. Keep the SRN's 16 sites and
+16-round evaluation. `r72wide` stores a 32-vector per site as eight groups
+of four signed coordinates. Group b has gain g_b=.5+(b+.5)/8, b=0..7.
+Multiply the input drive by g_b before tanh; propagate all 32 coordinates
+through P and the residual. Q offsets average groups, K offsets average
+gain-weighted groups and sites, V offsets average all coordinates at a site.
+The one-group case has unit gain. The different nonlinear responses are
+tied to the same four learned routes, with no extra free parameters. This
+matches the numerical width, not the GPT projection family or compute.
+
+The original `r72full` run predates config files and requires `Vector(4)`.
+For `r72wide`, use `config.json` next to the weights. Tensor shapes alone
+cannot distinguish widths. The new preflight checks vector shape, separation
+of neighboring groups and a probability intervention at identical weights.

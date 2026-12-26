@@ -12,8 +12,8 @@ from nanochat.srn_nested import future
 from scripts.srn_geometric_train import prepare,digest,score,pair
 
 
-def fresh():
-    net = Vector()
+def fresh(width):
+    net = Vector(width)
     weights = dict(net.state_dict())
     assert not weights.pop("history").count_nonzero()
     sha = hashlib.sha256()
@@ -23,8 +23,8 @@ def fresh():
     return net
 
 
-def check():
-    m = fresh()
+def check(width):
+    m = fresh(width)
     y = torch.tensor([[1,3,8,1,9],[8,2,2,7,5]])
     x,_ = pair(y,1015)
     ref = Local("deep")
@@ -38,6 +38,13 @@ def check():
     torch.testing.assert_close(m.predict(x[:,:3]),p[:,:3])
     prior = m.pi.reshape(5,16).sum(0).expand(*x.shape,16)
     trace = list(m.vector_trace(x,prior,3))
+    assert trace[-1][0].shape==(*x.shape,16,width)
+    if width==32:
+        vectors = trace[-1][0].reshape(-1,8,4)
+        assert ((vectors[:,1:]-vectors[:,:-1]).abs().amax((0,2))>1e-5).all()
+        narrow = fresh(4)
+        narrow.load_state_dict(m.state_dict())
+        assert (narrow.predict(x)-p).abs().max()>1e-6
     kernels = list(m.layers(x,torch,3))
     a,b,c = [row[0][-1,0] for row in kernels]
     assert (a@b@c-c@b@a).abs().max()>1e-6
@@ -57,7 +64,7 @@ def check():
     torch.testing.assert_close(future(m,[None]),probs[0,0]@probs[:,1],atol=1e-7,rtol=2e-5)
     m.learn(y,0,16)
     assert (m.predict(x)-p).abs().max()>1e-7
-    clone = fresh()
+    clone = fresh(width)
     clone.load_state_dict(m.state_dict())
     torch.testing.assert_close(m.predict(x),clone.predict(x))
     print("PASS R72 baseline, ordered paths, conservation, causal prefix, loss, full gap, update, replay",flush=True)
@@ -67,17 +74,20 @@ def check():
 def main(data,out):
     torch.set_num_threads(4)
     mx.set_cache_limit(64<<20)
-    check()
-    if out.name=="r72check":
+    width = 32 if out.name in ("r72wide","r72widecheck") else 4
+    print("R72 width",width,flush=True)
+    check(width)
+    if out.name in ("r72check","r72widecheck"):
         return
-    assert out.name=="r72full"
+    assert out.name in ("r72full","r72wide")
     out.mkdir(exist_ok=False)
     cache,val,lens,bos = prepare(data,out)
     assert digest(cache)=="46c671ffff67150ffd3b72324bc4ad1c578c78beb610ac5d06a0a4579ce0cf8d"
     assert digest(out/"bpe.json")=="00e572305f4db24ffbda6362563829b522dc7db7d40b54eba7dab8d2aabc71c0"
     assert val.numel()==103680 and int(lens[val].sum())==262007 and bos==1015
     assert cache.stat().st_size//4096==48397
-    m = fresh()
+    m = fresh(width)
+    (out/"config.json").write_text(json.dumps(dict(width=width,sites=16,depth=16)))
     initial = score(m,val)["bpb"]
     assert abs(initial-3.9834580060090694)<2e-6
     print("PASS matched step 0",initial,flush=True)
@@ -103,7 +113,7 @@ def main(data,out):
                 best = min(best,line["bpb"])
     (out/"latest.pt").replace(out/"final.pt")
     for name,expected in (("best",best),("final",line["bpb"])):
-        net = fresh()
+        net = fresh(json.loads((out/"config.json").read_text())["width"])
         path = out/(name+".pt")
         net.load_state_dict(torch.load(path,weights_only=True))
         assert abs(score(net,val)["bpb"]-expected)<1e-7

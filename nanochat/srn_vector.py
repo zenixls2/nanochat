@@ -13,8 +13,11 @@ def tilt(base, offset, lib):
 
 
 class Vector(Local):
-    def __init__(self):
+    def __init__(self,width=32):
         super().__init__("deep")
+        if width not in (4,32):
+            raise ValueError("expected 4 or 32 signed coordinates per site")
+        self.width = width
 
     def layers(self,x,lib,depth):
         ids = x.T.contiguous()
@@ -24,18 +27,25 @@ class Vector(Local):
             ids,prev = (mx.array(w.int().numpy()) for w in (ids,prev))
             Q,K,V,S = (mx.array(w.numpy()) for w in (Q,K,V,S))
         s = S[ids]
-        h = lib.zeros((*ids.shape,self.d,Q.shape[1]))
+        h = lib.zeros((*ids.shape,self.d,self.width))
+        banks = self.width//Q.shape[1]
+        gain = (lib.arange(banks)+.5)/banks+.5
         eye = lib.eye(self.d)
         for _ in range(depth):
-            q,rq = tilt(Q,h,lib)
-            key = K.T[prev]*lib.exp(h.mean(-2))
+            grouped = h.reshape(*h.shape[:-1],banks,Q.shape[1])
+            query_offset = grouped.mean(-2)
+            key_offset = (grouped*gain[:,None]).mean(-2).mean(-2)
+            q,rq = tilt(Q,query_offset,lib)
+            key = K.T[prev]*lib.exp(key_offset)
             v,rv = tilt(V[ids],h.mean(-1),lib)
             z = lib.cumsum(key,0)
             H = lib.cumsum(key[...,None]*v[...,None,:],0)/z[...,None]
             raw = ((1-self.alpha)*eye+self.alpha*(q@H))*s[...,None,:]
             den = raw.sum(-1)
             p = raw/den[...,None]
-            h = lib.tanh(.5*h+.5*(p@h)+4*(s-.5)[...,None]*(1+4*q))
+            drive = 4*(s-.5)[...,None]*(1+4*q)
+            impulse = (drive[...,None,:]*gain[:,None]).reshape(h.shape)
+            h = lib.tanh(.5*h+.5*(p@h)+impulse)
             yield p,h,(q,rq,key,v,rv,z,H,den,s,ids,prev)
 
     def vector_trace(self,x,prior,depth=16):
