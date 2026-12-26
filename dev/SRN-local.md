@@ -56,3 +56,16 @@ The capped historical penalty improves scale but does not beat deep.
 Selected deep from scratch for the full run. This uses no R59 count EMA.
 Fresh weights-only gate, synthetic controls, split and disk replay passed.
 One seed; sampled pilot peak 533.3 MiB. No claims about general reasoning.
+
+## Full first shard, deep
+
+Fresh guard, R59 initial equality, split hashes and independent reload
+passed. Same starting BPB as the pilot. 99,117,056 targets, 665.2 s
+in training updates, 529.7 MiB sampled peak worker RSS. BPB at steps
+1,024 / 8,192 / 24,576 / 40,960 / 48,397 was 3.089068 / 2.978972 /
+2.966334 / 2.992786 / 2.997012. The lowest logged point at 24,576
+was overwritten; the retained checkpoint is the final one, SHA256
+`5daa766f08e556ff454638e1c31b5b8de4f3616cf7e7624f003276d2ecfcd7ed`.
+Prefix swaps added .000822 bits/token, TV .017499. The combined changes
+recover .128150 BPB versus native R68G base but remain .226241 behind
+R59. Late drift persists. This comparison does not isolate its cause.
