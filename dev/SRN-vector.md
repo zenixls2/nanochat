@@ -82,3 +82,20 @@ updates took 1,368.6 s vs 665.2 s and sampled peak RSS was 542.8 MiB.
 Rolling inputs 1–16 across batches changed predictions at 48–63 by mean
 TV .020961 and increased loss by .000992 bits/token (R70 .017499 and
 .000822). This sensitivity measure does not establish reasoning gains.
+
+## Width 32 results
+
+The guarded run passed the width intervention, identical token feature
+check, split hashes, initial score (3.983457932), and both checkpoint
+replays. Same 99,117,056 targets; lower BPB is better.
+
+| Width | Best logged (24,576) | Final (48,397) | Remote Δ bits/token | Remote TV | Update seconds | Peak RSS MiB |
+|---:|---:|---:|---:|---:|---:|---:|
+| 4 | 2.96584247 | 3.00255411 | .00099232 | .02096147 | 1368.6 | 542.8 |
+| 32 | 2.96583296 | 3.00255973 | .00099059 | .02096538 | 2022.5 | 550.9 |
+
+All eight logged BPB differences were below 0.00006 in magnitude. With
+shared routes and mean projections the measured gain is negligible at
+1.48× update time. This single matched run does not test independently
+learned 32-dimensional projections. Both arms degraded by about .037 BPB
+after the best logged point.
