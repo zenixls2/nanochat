@@ -28,6 +28,7 @@ def check(width):
     y = torch.tensor([[1,3,8,1,9],[8,2,2,7,5]])
     x,_ = pair(y,1015)
     ref = Local("deep")
+    assert m.width==ref.width==32 and m.vector_width==width
     torch.testing.assert_close(m.predict(x),ref.predict(x))
     torch.testing.assert_close(m.expected(y),ref.expected(y),atol=1e-4,rtol=1e-4)
     m.accept.copy_(.5+.23*torch.sin(torch.arange(m.accept.numel()).view_as(m.accept)))
@@ -43,6 +44,7 @@ def check(width):
         vectors = trace[-1][0].reshape(-1,8,4)
         assert ((vectors[:,1:]-vectors[:,:-1]).abs().amax((0,2))>1e-5).all()
         narrow = fresh(4)
+        torch.testing.assert_close(narrow.features(x),m.features(x))
         narrow.load_state_dict(m.state_dict())
         assert (narrow.predict(x)-p).abs().max()>1e-6
     kernels = list(m.layers(x,torch,3))

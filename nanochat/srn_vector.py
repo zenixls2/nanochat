@@ -17,7 +17,8 @@ class Vector(Local):
         super().__init__("deep")
         if width not in (4,32):
             raise ValueError("expected 4 or 32 signed coordinates per site")
-        self.width = width
+        # Conditional.width is the BPE gate radix, independent of state width.
+        self.vector_width = width
 
     def layers(self,x,lib,depth):
         ids = x.T.contiguous()
@@ -27,8 +28,8 @@ class Vector(Local):
             ids,prev = (mx.array(w.int().numpy()) for w in (ids,prev))
             Q,K,V,S = (mx.array(w.numpy()) for w in (Q,K,V,S))
         s = S[ids]
-        h = lib.zeros((*ids.shape,self.d,self.width))
-        banks = self.width//Q.shape[1]
+        h = lib.zeros((*ids.shape,self.d,self.vector_width))
+        banks = self.vector_width//Q.shape[1]
         gain = (lib.arange(banks)+.5)/banks+.5
         eye = lib.eye(self.d)
         for _ in range(depth):

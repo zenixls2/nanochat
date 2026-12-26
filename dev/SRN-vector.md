@@ -72,3 +72,13 @@ The original `r72full` run predates config files and requires `Vector(4)`.
 For `r72wide`, use `config.json` next to the weights. Tensor shapes alone
 cannot distinguish widths. The new preflight checks vector shape, separation
 of neighboring groups and a probability intervention at identical weights.
+
+## Four-coordinate control (completed)
+
+The guarded run matched step zero (3.983457932 BPB) and completed 48,397
+updates. Best logged validation 2.965842 at 24,576; terminal 3.002554 vs
+R70 2.997012. Both saved checkpoints reproduced their scores. Training
+updates took 1,368.6 s vs 665.2 s and sampled peak RSS was 542.8 MiB.
+Rolling inputs 1–16 across batches changed predictions at 48–63 by mean
+TV .020961 and increased loss by .000992 bits/token (R70 .017499 and
+.000822). This sensitivity measure does not establish reasoning gains.
