@@ -1,0 +1,29 @@
+# R73: changing the optimizer while holding R72-W inference fixed
+
+Baseline tag `r72w-em-baseline` (97f2e7f). The original EM trainer,
+model, inference and scoring stay in place. BP is a separate opt-in
+trainer; both export the same `Vector(32)` state dict. Use `r72wide`
+for the previous run and `r73bp` for BP. Never overwrite an existing run.
+To inspect the exact prior tree independently:
+`git worktree add --detach ../nanochat-r72w r72w-em-baseline`.
+
+For observed token y, prefix gate G and base B, let
+e_j = B[j,y] G[y] / sum_v B[j,v]G[v]. Compute
+u = P_0 ... P_(D-1) e with the original signed-vector updates. Given
+the outer prior p over 5×16 states, the scale is z=p·tile(u,5).
+Update p'=normalize(p*tile(u,5)) A with A[(k,i),(l,j)]=T[k,i,j]S[j,k,l].
+Minimize -mean(log z) by reverse-mode differentiation through all
+64 positions, all D inner steps, and the prefix scans. In particular,
+du_l=(dP_l)u_(l+1)+P_l du_(l+1) includes derivatives through the
+recurrent vector offsets that were fixed during the EM surrogate.
+No estimated states, hard path selections, auxiliary targets or task heads.
+
+Parameterize stochastic rows by softmax, accept by .1+.8 sigmoid and
+positive gate rows by shifted exponentials (row scale cancels). Use
+Adam, no decay, peak LR .01, 512-update warmup and cosine to .001.
+This compares training recipes; it does not isolate each optimizer choice.
+The inactive clock and history remain unchanged. Require likelihood and
+gradient agreement with PyTorch autograd on the original prediction path
+at nonconstant acceptance, plus causal and checkpoint tests before scoring.
+Validation uses only the original prediction path. Same split, initial
+probabilities within FP32 tolerance, depth draws and fixed-16 evaluation.
