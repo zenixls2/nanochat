@@ -71,3 +71,20 @@ including against explicit repeated kernels, plus causal suffix intervention,
 checkpoint and split checks. This is a single paired pilot. `r74full` trains
 from scratch and evaluates with `Refresh(32)` and `reset(1.)`, retaining
 all 16 validation transport steps. Use `r73fast` to retain dynamic refreshes.
+
+## Full training result
+
+ClimbMix shard 00000, same fresh initialization (3.983458 BPB), 48,397
+updates, 99,117,056 targets, identical depth draws. Accumulated training
+time includes compilation, excludes validation and data preparation.
+
+| Run | Seconds | Targets/s | Sampled process RSS MiB | Held-out BPB |
+|---|---:|---:|---:|---:|
+| R73 Fast | 1315.36 | 75.35k | 576.1 | 2.61983350 |
+| R74 two refreshes | 579.04 | 171.17k | 503.1 | 2.62290414 |
+
+2.27× throughput with a +0.003071 BPB regression. Unlike the frozen
+intervention above, this changes the gradients and the learned weights.
+Best and final checkpoint replay passed, with identical hashes for R74.
+These are separate single runs. The short MLX allocation peak reduction
+does not carry over proportionally to the full process RSS.
