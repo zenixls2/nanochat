@@ -46,3 +46,15 @@ Guarded checks passed: checkpoint and split hashes, forced exit
 replay, suffix changes, resident vs physical decisions on a fixture,
 and for R84, D1–5 initial parity and all gradients of four supervised
 exits against explicit path enumeration. One seed, reused validation.
+
+## Matched training result
+
+48,000 steps / 98,304,000 targets from scratch, 121,870 parameters.
+Fixed D1–5 validation BPB: 2.131088 / 2.123316 / 2.122388 / 2.122513 /
+2.123411. At D3, forcing an equal prior at each subsequent transition
+raised BPB to 2.123226 (+.000838); this isolates dependence on the
+previous mass within this checkpoint. R83 D3 was better by .006127.
+The path ablation does not establish a net benefit over R83.
+Training took 1,215.47 s excluding evaluations (80,918 warm targets/s,
+566.4 MiB sampled RSS). Reload verified, SHA-256
+`06610c7882e2b1ca6a20252a4c250a8ef533d554ccff2978e0fdeea5973ad50c`.
