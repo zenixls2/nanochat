@@ -12,6 +12,7 @@ from nanochat.srn_backprop import packed_inputs, adam_update, schedule, loss
 from nanochat.srn_repr import ReprAdam, encode, objective, predict, SELECTED, COMPACT, next_token
 from scripts.srn_backprop_train import make, prepare, digest, compare
 from scripts.srn_refresh import rank
+from nanochat.srn_repr import VECTOR, COUPLED, MULTI
 
 
 ARMS = ("base","small","e","eq","eqf","eqfm","eqfma","em","efm","eqfmaj")
@@ -26,7 +27,10 @@ def check(arm,fused):
     y = torch.randint(1015,(2,24),generator=rng)
     x,f,t = packed_inputs(m,y)
     ref = ReprAdam(m,"base").params
-    compare(objective(p,x,f,t,16,arm),loss(ref,x,f,t,16,fast=True,mode="cap"),2e-5,0)
+    if "X" not in arm:
+        compare(objective(p,x,f,t,16,arm),loss(ref,x,f,t,16,fast=True,mode="cap"),2e-5,0)
+    else:
+        assert not set(p).intersection(("pi","t","s","site","b","query","key","value"))
     for k in ("out","qkv","gate","accept"):
         if k in p:
             p[k] = p[k]+.12*mx.sin(mx.arange(p[k].size).reshape(p[k].shape))
@@ -114,7 +118,8 @@ def train(cache,val,out,arm,n,fused):
     count = sum(v.size for v in opt.params.values())
     assert count<=123000
     initial = score(opt.params,arm,m,val)
-    assert abs(initial-3.983458)<3e-6,initial
+    if "X" not in arm:
+        assert abs(initial-3.983458)<3e-6,initial
     print("start",arm,count,initial,flush=True)
     mx.reset_peak_memory()
     ds = torch.randint(17,(48397,),generator=torch.Generator().manual_seed(58)).tolist()
@@ -160,7 +165,7 @@ def train(cache,val,out,arm,n,fused):
             x,f,_ = packed_inputs(m,val[:1])
             compare(next_token(saved,val[0,:63].tolist(),arm),predict(saved,x,f,16,arm)[-1,0],1e-6,1e-5)
         print("PASS replay",arm,suffix,digest(path),flush=True)
-    if out.name.startswith("r76"):
+    if out.name.startswith(("r76","r77")):
         context_test(opt.params,arm,val)
     if out.name=="r76full":
         from scripts.srn_r76_rank import _metrics
@@ -175,7 +180,13 @@ def main(data,out):
     torch.set_num_threads(4)
     mx.set_cache_limit(64<<20)
     arms,n,fused = ARMS,1024,True
-    assert out.name in ("r75screen","r75check","r75full","r76screen","r76audit","r76full")
+    runs = {"r77screen":(VECTOR,VECTOR+"W",COMPACT+"N",COUPLED,MULTI),
+            "r77vector":(VECTOR,), "r77coupled":(COUPLED,), "r77multi":(MULTI,),
+            "r77wide":(VECTOR+"W",),"r77none":(COMPACT+"N",)}
+    assert out.name in ("r75screen","r75check","r75full","r76screen","r76audit","r76full") or out.name in runs
+    if out.name in runs:
+        arms = runs[out.name]
+        n = 1024 if out.name=="r77screen" else 48397
     if out.name=="r76full":
         arms,n = (COMPACT,),48397
     if out.name=="r76audit":

@@ -78,6 +78,7 @@ _BACKWARD = _SETUP + """
             for (uint k = 0; k < 80; ++k)
                 d += row[k] * transposed[80 * k + a];
         }
+        if (a < 80) d += feedback[j];
         float term = a < 80 ? d * filtered[j] : 0.0f;
 """ + _REDUCE + """
         if (a < 80) {
@@ -104,7 +105,7 @@ def _kernels():
     )
     backward = mx.fast.metal_kernel(
         name="srn_r75_backward",
-        input_names=["transposed", "sites", "priors", "filtered", "scales", "upstream"],
+        input_names=["transposed", "sites", "priors", "filtered", "scales", "upstream","feedback"],
         output_names=["dr", "du"], source=_BACKWARD,
     )
     return forward, backward
@@ -132,7 +133,7 @@ def _filter_vjp(primals, cotangents, outputs):
     _, r, f, c = outputs
     T, B, _ = u.shape
     dr, du = _dispatch(
-        _kernels()[1], T, B, [A.T, u, r, f, c, cotangents[0]], [r.shape, u.shape],
+        _kernels()[1], T, B, [A.T, u, r, f, c, cotangents[0],cotangents[2]], [r.shape, u.shape],
     )
     dA = (f[:-1].reshape(-1, 80).T @ dr[1:].reshape(-1, 80)
           if T > 1 else mx.zeros_like(A))
@@ -145,5 +146,10 @@ def sequence_nll(pi, A, u):
     if (not mx.metal.is_available() or mx.default_device().type != mx.gpu
             or any(x.dtype != mx.float32 for x in (pi, A, u))):
         return sequence_nll_reference(pi, A, u)
-    # Only the scalar is public: the VJP treats tape cotangents as zero.
+    # Only the scalar and filtered rows support cotangents.
     return _filter(pi, A, u)[0]
+
+
+def filtered(pi,A,u):
+    _shape(pi,A,u)
+    return _filter(pi,A,u)[2]

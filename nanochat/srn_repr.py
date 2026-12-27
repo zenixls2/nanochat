@@ -6,6 +6,9 @@ from .srn_backprop import init, weights, read_kernels, transport, CompiledAdam
 
 SELECTED = "em"  # embedding + dual memory; training uses Adam, not EM.
 COMPACT = "cmfulrw"
+VECTOR = COMPACT+"X"
+COUPLED = COMPACT+"Y"
+MULTI = COMPACT+"YZ"
 
 
 def rms(h):
@@ -45,6 +48,19 @@ def initialize(net,arm):
         if "l" in arm:
             p["lag"] = matrix(32,32,.3)
         p["out"] = mx.zeros((32,32))
+        if "X" in arm:
+            for name in ("site","pi","t","s","b","query","key","value","accept"):
+                del p[name]
+        if "Z" in arm:
+            p["position"] = mx.zeros((12,))
+        if "N" in arm:
+            for suffix in ("","2"):
+                for name in ("position","memory","read"):
+                    del p[name+suffix]
+        if "W" in arm:
+            for suffix in ("","2"):
+                p["glu"+suffix] = matrix(32,672)
+                p["down"+suffix] = matrix(336,32,.4)
     return p
 
 
@@ -68,22 +84,31 @@ def retrieve(p,e,h,suffix=""):
     return ((local+persistent)@p["read"+suffix]).transpose(1,0,2)
 
 
-def compact(p,e,kernels,arm):
+def compact(p,e,kernels,arm,belief=None):
     h = e
     if "lag" in p:
         h = h+mx.concatenate([e[:1],e[:-1]])@p["lag"]
     for i,P in enumerate(kernels):
-        suffix = "2" if i and "memory2" in p else ""
-        read = retrieve(p,h,h[...,None,:],suffix)
+        suffix = "2" if i and "glu2" in p else ""
+        read = retrieve(p,h,h[...,None,:],suffix) if "memory" in p else 0
         base = h+rms(h) if "r" in arm else h
-        h = base+read+P.mean(-2)@p["site"]
+        h = base+read
+        if P is not None:
+            if belief is not None:
+                belief = (belief[...,None,:]@P)[...,0,:]
+            h = h+(P.mean(-2) if belief is None else belief)@p["site"]
         if "glu" in p:
             z = rms(h)@p["glu"+suffix]
-            h = h+((z[...,:48]*mx.sigmoid(z[...,:48])*z[...,48:])@p["down"+suffix])
+            a,b = mx.split(z,2,axis=-1)
+            h = h+((a*mx.sigmoid(a)*b)@p["down"+suffix])
     return h
 
 
-def encode(p,x,f,d,arm,*,hidden=False):
+def encode(p,x,f,d,arm,*,hidden=False,reference=False):
+    if "X" in arm:
+        h = compact(p,p["E"][x],[None]*min(d,2),arm)
+        vec = rms(h)@p["out"]
+        return None,None,[],p["gate"][x%16]+vec@p["E"].T,h if hidden else vec
     w = weights(p)
     depth = min(2,d)
     kernels = read_kernels(w,x,depth,False,True)
@@ -93,7 +118,22 @@ def encode(p,x,f,d,arm,*,hidden=False):
         return w["pi"],A,kernels,gate,None
     e = p["E"][x]
     if arm.startswith("c"):
-        h = compact(p,e,kernels,arm)
+        belief = None
+        if "Y" in arm and depth:
+            # Auxiliary observation model sees only shifted input x, including BOS.
+            from .srn_r75_filter import filtered
+            u = mx.sigmoid(rms(e)@p["site"].T)+1e-5
+            if reference:
+                r,rows = w["pi"],[]
+                for obs in u:
+                    a = r*mx.tile(obs,(1,5))
+                    rows.append(a/a.sum(-1,keepdims=True))
+                    r = rows[-1]@A
+                post = mx.stack(rows)
+            else:
+                post = filtered(w["pi"],A,u)
+            belief = post.reshape(*x.shape,5,16).sum(-2)
+        h = compact(p,e,kernels,arm,belief)
         vec = rms(h)@p["out"]
         return w["pi"],A,kernels,gate+vec@p["E"].T,h if hidden else vec
     h = e[...,None,:]+p["site"]
@@ -153,6 +193,8 @@ def sequence(pi,A,u):
 
 def objective(p,x,f,y,d,arm,fused=False):
     pi,A,path,g,h = encode(p,x,f,d,arm)
+    if "X" in arm:
+        return (mx.logsumexp(g,-1)-mx.take_along_axis(g,y[...,None],axis=-1)[...,0]).mean()
     u = transport(path,emission(p,g,h,arm,y),d,"cap")
     if fused:
         from .srn_r75_filter import sequence_nll
@@ -162,7 +204,9 @@ def objective(p,x,f,y,d,arm,fused=False):
 
 def predict(p,x,f,d,arm):
     """Full-vocabulary oracle. No current targets in the API."""
-    pi,A,path,g,h = encode(p,x,f,d,arm)
+    pi,A,path,g,h = encode(p,x,f,d,arm,reference=True)
+    if "X" in arm:
+        return mx.softmax(g,axis=-1)
     emit = emission(p,g,h,arm)
     if d:
         P = path[-1]
