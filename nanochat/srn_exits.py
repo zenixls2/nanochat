@@ -18,14 +18,26 @@ def radius(h):
     return mx.tanh(.125*mx.log(mx.mean(h*h,-1,keepdims=True)+1e-5))
 
 
-def layers(p,x,state,depth,*,evidence=None,mode="both",trace=None):
+def rotate(h,a):
+    x,y = mx.split(h,2,-1)
+    sq = a*a
+    c,s = (1-sq)/(1+sq),2*a/(1+sq)
+    return mx.concatenate([c*x-s*y,s*x+c*y],-1)
+
+
+def layers(p,x,state,depth,*,evidence=None,mode="both",trace=None,scales=None):
     h,lag,old,prev,tail = begin(p,x,state)
     slots = []
     for i in range(depth+1):
         s = "2" if i else ""
         z = norm(h)
         qkv = z@p["memory"+s]
-        if i and "radius_qk" in p:
+        if i and scales is not None:
+            if i==1:
+                ell = .5*mx.log(mx.mean(h*h,-1,keepdims=True)+1e-5)
+            scale = .25*(ell-p["centers"][i-1])
+            qkv = mx.concatenate([qkv[...,:16]+scale*p["radius_qk"],qkv[...,16:]],-1)
+        elif i and "radius_qk" in p:
             qkv = mx.concatenate([qkv[...,:16]+radius(h)*p["radius_qk"],qkv[...,16:]],-1)
         here = qkv[...,8:]
         slots.append(here)
@@ -54,8 +66,14 @@ def layers(p,x,state,depth,*,evidence=None,mode="both",trace=None):
         after = update(p,s,h,z,att,i)
         if evidence is not None and i>1 and mode!="undamped":
             after = h+mx.sigmoid(p["damping"])*(after-h)
+        if i and scales is not None:
+            before = ell
+            ell = ell+(z@p["innovation"])*(32**-.5)
+            scales.append(.25*(ell-p["centers"][i]))
+            after = rotate(h,p["turn"])+(after-h)
         if trace is not None and i:
-            trace.append((h,after,q,kv,anchor if evidence is not None else None,lag))
+            row = (h,after,q,kv,anchor if evidence is not None else None,lag)
+            trace.append(row if scales is None else (*row,before,ell))
         h = after
         if i:
             yield h,short-att,slots,tail

@@ -24,14 +24,17 @@ def forward(p,x,ds,gain=.125,explicit=False,mode="both",trace=None):
     for c,t in enumerate(range(0,len(x),16)):
         ids = x[t:t+16]
         hs,short = [],[]
-        for h,diff,slots,tail in layers(p,ids,state,4,evidence=evidence,mode=mode,trace=trace):
+        scales = [] if "innovation" in p else None
+        for h,diff,slots,tail in layers(p,ids,state,4,evidence=evidence,mode=mode,trace=trace,scales=scales):
             hs.append(h)
             short.append(h+diff)
         state = commit(state,slots,tail,ds[c])
         u = norm(mx.stack(hs))
         a = prior(p,u[0])[...,None]*transport(p,u)
         v = mx.stack([norm(mx.stack(short)),u],-2)
-        if radial:
+        if scales is not None:
+            v = v+mx.stack(scales)[...,None,:]*p["radius_out"]
+        elif radial:
             v = v+radius(mx.stack([mx.stack(short),mx.stack(hs)],-2))*p["radius_out"]
         f,mass = fuse(v,a,gain,explicit)
         reps = mx.stack([f[...,0,:]@p["out"],f[...,1,:]@p["other"]],-2)
