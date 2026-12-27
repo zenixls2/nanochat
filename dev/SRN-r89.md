@@ -36,3 +36,49 @@ falling back to D4. This does not skip physical computation and the
 single-round readouts were not independently supervised.
 See [derivative analysis](SRN-r89-jacobian.md) and
 [persistence and controls](SRN-r89-memory.md).
+
+## Completed experiments
+
+48,000 updates, 98,304,000 labels, initial 3.957146 BPB, 879.68 s,
+112,010 warm targets/s, 485.4 MiB sampled RSS. Frozen SHA-256
+`eb67131ff1741c3a3cf37f45a3dd86249f97d708b5badc339e4c91691eaef584`.
+Final evidence weight .99999994 and residual step .99999869, reversing
+the early preference for damping. BPB 2.111192; disabling evidence
+2.128117; undamped 2.111192. R88 2.117552, R85 2.115454, R81 D3
+2.110040 on the reused slice, with R81 trained slightly longer.
+`mode="fixed"` skips late dynamic attention, keeping LastKV commits.
+Alternating 16×64 synchronized forward batches, full vocabulary:
+4.093 → 3.736 ms median; 2.11119222 → 2.11119223. This is an
+approximation specific to saturated weights, disabled by default.
+
+`scripts/srn_r89_audit.py`: R88/R89 one-hop language-only raw edit
+RMS grew 26.28→75.99 / 5.40→35.37; normalized RMS fell
+.002855→.001296 / .000574→.000552. Better relative retention need
+not imply a stronger final signal. R89 conditional singular value
+medians (smallest, middle, largest) across 32 blocks per round:
+( .032,1.239,11.98 ), (.322,.985,5.61), (.388,.982,2.50),
+(.564,.986,1.80). Neither uniform contraction nor isometry.
+The original single-row reconstruction failed tolerance; preserve
+the full chunk and batched read arithmetic. A compiled diagnostic
+process exited abnormally; the eager rerun passed reconstruction and
+step-size checks. D1–4 and fusion hits 491/472/481/480/463 out of
+2048; strict groups all zero. Both simulated TV cutoffs used D4
+throughout. No adaptive speed gain.
+
+`scripts/srn_r89_compare.py`, identical R88 graph training and splits:
+
+| wording / model | items /2048 | pairs /512 | strict /512 | vocab hits /2048 | vocab strict /512 |
+|---|---:|---:|---:|---:|---:|
+| original / base |463|0|0|0|0|
+| original / NLL |766|18|8|381|1|
+| original / paired |748|13|6|360|1|
+| transfer / base |536|1|1|0|0|
+| transfer / NLL |755|14|5|324|1|
+| transfer / paired |755|13|3|298|0|
+
+Higher NLL item counts than R88 but fewer strict groups on both
+wordings. No reliable composition or contrast-loss gain. Diagnostic
+and follow-up guarded runs passed at 524.9 and 506.2 MiB sampled RSS.
+Post-fit corpus scores, longer chains and actual skipped-loop speed
+are unmeasured. These task fits retain R88's paired objective; they
+do not directly supervise hidden-state sensitivity.

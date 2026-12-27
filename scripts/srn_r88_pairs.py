@@ -119,11 +119,11 @@ def evaluate(name,p,test):
           "hidden RMS edit",movement(3),"irrelevant",movement(2),flush=True)
 
 
-def main(data,out,sha):
+def main(data,out,sha,parent="r88full"):
     mx.set_cache_limit(48<<20)
     torch.set_num_threads(2)
     checks()
-    ck = data/"r88full"/"exits.npz"
+    ck = data/parent/"exits.npz"
     assert digest(ck)==sha and digest(ck.with_name("bpe.json"))=="00e572305f4db24ffbda6362563829b522dc7db7d40b54eba7dab8d2aabc71c0"
     base = mx.load(str(ck))
     tok = restore(ck.with_name("bpe.json"))

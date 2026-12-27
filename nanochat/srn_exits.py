@@ -31,7 +31,9 @@ def layers(p,x,state,depth,*,evidence=None,mode="both",trace=None):
         if evidence is not None and i==1:
             evidence.append(here)
             anchor = mx.concatenate(evidence,1) if len(evidence)>1 else here
-        if evidence is not None and i>1 and mode!="off":
+        if evidence is not None and i>1 and mode=="fixed":
+            att = reads(q,anchor,lag,p["position2"],p["short"])@p["read2"]
+        elif evidence is not None and i>1 and mode!="off":
             if mode=="reference":
                 dynamic,fixed = [reads(q,k,lag,p["position2"],p["short"]) for k in (kv,anchor)]
             else:
