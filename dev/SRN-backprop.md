@@ -61,3 +61,47 @@ of R73, excluding validation and preparation); sampled peak RSS 545.2 MiB.
 Remote permutation Δ +.00066911 bits/token, TV .0378299. The R73 advantage
 is .00024408 BPB on this single seed. This does not establish statistical
 equivalence, a decoding speedup or a general result about dynamic attention.
+
+## R73 training review and compiled path
+
+The dynamic loop was rebuilding the autodiff graph and optimizer in Python
+on every batch. It read the same base key/value rows each round, built
+three separate reductions of every 32-vector and expanded the posterior
+likelihood separately at each of 64 positions. The forced depths change,
+but the production shapes and the set of depths (0–16) are fixed.
+
+`CompiledAdam` caches a pure forward/backward/update graph per depth.
+Parameters, first/second moments, learning rate and bias corrections are
+explicit inputs. `packed_inputs` constructs time-major FP32 features without
+Torch one-hot allocation. `prefix_kernel`, `read_kernels`, `loss` and
+`adam_update` separate the causal memory, path transport, normalized
+sequence objective and optimizer. Keep the FP32, full BPTT and synchronized
+finite-loss check. There is no truncation or reuse of a previous layer's
+dynamic kernel. The zero vector at round zero avoids a redundant product.
+
+For eight banks b of four coordinates, let E stack eight I4 blocks and
+F stack gain[b] I4. One matrix product h [E,F]/8 gives the query offsets
+and the weighted offsets for the key. The mean over the four query
+coordinates also gives the value offset. The drive expands via Fᵀ.
+These constant matrices introduce no trained parameters. Regrouping sums
+can change FP32 rounding.
+
+Use `r73fast` for a new full run, `r73bp` for eager training, `r73packed`
+for a paired timing run (fresh output directories). The preflight compares
+packed inputs exactly, checks a suffix intervention on the MLX prefix kernel
+and its derivatives, checks losses and gradients on 32×64 batches at depths
+0/7/16, and checks Adam parameters and moments across 7/0/7/16/1 updates.
+The old PyTorch oracle, split hashes and scoring remain in use.
+
+On M3, ClimbMix first 320 updates, eager first, identical depth draws:
+
+| Paired trial | Eager tok/s | Compiled tok/s | Eager 320 s | Compiled 320 s |
+|---|---:|---:|---:|---:|
+| Initial compilation and invariant reads | 43,888 | 55,001 | 15.18 | 18.29 |
+| Combined projections | 39,587 | 59,797 | 16.53 | 13.63 |
+
+Throughput measures the last 256 steps. Total update time includes graph
+creation, excluding preflight, disk preparation and validation. Both arms
+ended each trial at batch NLL 5.71650887. Single-run timing varies with
+system load. These measurements preceded the final extraction of common
+kernel and optimizer helpers.

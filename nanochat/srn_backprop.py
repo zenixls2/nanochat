@@ -39,33 +39,59 @@ def inputs(net,y):
             mx.array(y.T.contiguous().int().numpy()))
 
 
-def loss(params,x,features,y,depth,*,static=False):
-    w = weights(params)
+def prefix_kernel(q,key,v,s):
+    H = mx.cumsum(key[...,None]*v[...,None,:],0)/mx.cumsum(key,0)[...,None]
+    raw = (.875*mx.eye(16)+.125*(q@H))*s[...,None,:]
+    return raw/raw.sum(-1,keepdims=True)
+
+
+def read_kernels(w,x,depth,static,fast):
+    if not depth:
+        return []
     Q,K,V = w["query"],w["key"],w["value"]
     s = w["accept"][x]
     prev = mx.concatenate([x[:1],x[:-1]])
-    if not static:
-        h = mx.zeros((*x.shape,16,32))
-        gain = (mx.arange(8)+.5)/8+.5
-    kernels = []
-    if static and depth:
+    if static:
         # R59: one causal read per prefix, shared across all inner steps.
-        key = K.T[prev]
-        H = mx.cumsum(key[...,None]*V[x][...,None,:],0)/mx.cumsum(key,0)[...,None]
-        raw = (.875*mx.eye(16)+.125*(Q@H))*s[...,None,:]
-        kernels = [raw/raw.sum(-1,keepdims=True)]*depth
-    for l in range(0 if static else depth):
-        groups = h.reshape(*x.shape,16,8,4)
-        q = mx.softmax(mx.log(Q)+groups.mean(-2),axis=-1)
-        key = K.T[prev]*mx.exp((groups*gain[:,None]).mean(-2).mean(-2))
-        v = mx.softmax(mx.log(V[x])+h.mean(-1),axis=-1)
-        H = mx.cumsum(key[...,None]*v[...,None,:],0)/mx.cumsum(key,0)[...,None]
-        raw = (.875*mx.eye(16)+.125*(q@H))*s[...,None,:]
-        p = raw/raw.sum(-1,keepdims=True)
+        return [prefix_kernel(Q,K.T[prev],V[x],s)]*depth
+    h = mx.zeros((*x.shape,16,32))
+    gain = (mx.arange(8)+.5)/8+.5
+    kernels = []
+    if fast:
+        logq,basekey,logv = mx.log(Q),K.T[prev],mx.log(V[x])
+        # Project all 32 coordinates in one pass. The first four columns
+        # give unweighted bank sums; the last four also apply the bank gain.
+        repeat = mx.tile(mx.eye(4),(8,1))
+        expand = (repeat.reshape(8,4,4)*gain[:,None,None]).reshape(32,4)
+        project = mx.concatenate([repeat,expand],axis=1)/8
+        accept_drive = 4*(s-.5)[...,None]
+    for l in range(depth):
+        if fast and l==0:
+            q,key,v = mx.softmax(logq,axis=-1),basekey,mx.softmax(logv,axis=-1)
+        elif fast:
+            pooled = h@project
+            offsets = pooled[...,:4]
+            q = mx.softmax(logq+offsets,axis=-1)
+            key = basekey*mx.exp(pooled[...,4:].mean(-2))
+            v = mx.softmax(logv+offsets.mean(-1),axis=-1)
+        else:
+            logq,basekey,logv = mx.log(Q),K.T[prev],mx.log(V[x])
+            groups = h.reshape(*x.shape,16,8,4)
+            q = mx.softmax(logq+groups.mean(-2),axis=-1)
+            key = basekey*mx.exp((groups*gain[:,None]).mean(-2).mean(-2))
+            v = mx.softmax(logv+h.mean(-1),axis=-1)
+        p = prefix_kernel(q,key,v,s)
         kernels.append(p)
         if l+1<depth:
-            drive = 4*(s-.5)[...,None]*(1+4*q)
-            h = mx.tanh(.5*h+.5*(p@h)+(drive[...,None,:]*gain[:,None]).reshape(h.shape))
+            drive = (accept_drive if fast else 4*(s-.5)[...,None])*(1+4*q)
+            impulse = drive@expand.T if fast else (drive[...,None,:]*gain[:,None]).reshape(h.shape)
+            h = mx.tanh(impulse if fast and l==0 else .5*h+.5*(p@h)+impulse)
+    return kernels
+
+
+def loss(params,x,features,y,depth,*,static=False,fast=False):
+    w = weights(params)
+    kernels = read_kernels(w,x,depth,static,fast)
     gate = mx.exp(features@mx.log(w["gate"]))
     z = gate@w["b"].T
     u = w["b"].T[y]/z
@@ -74,13 +100,30 @@ def loss(params,x,features,y,depth,*,static=False):
     A = (w["t"][:,:,None,:]*w["s"].transpose(1,2,0)[:,None]).reshape(80,80)
     prior = w["pi"]
     scales = []
+    if fast:
+        u = mx.tile(u,(1,1,5))
     for t in range(len(x)):
-        post = prior*mx.tile(u[t],(1,5))
+        post = prior*(u[t] if fast else mx.tile(u[t],(1,5)))
         scale = post.sum(-1,keepdims=True)
         scales.append(scale)
-        prior = (post/scale)@A
+        if t+1<len(x):
+            prior = (post/scale)@A
     observed = mx.take_along_axis(gate,y[...,None],axis=-1)
     return -mx.mean(mx.log(mx.stack(scales))+mx.log(observed))
+
+
+def schedule(i):
+    return min(1.,i/512)*(.0055+.0045*math.cos(math.pi*max(0,i-512)/(48397-512)))
+
+
+def adam_update(params,m,v,g,lr,c1,c2):
+    new,first,second = {},{},{}
+    for k in params:
+        first[k] = .9*m[k]+.1*g[k]
+        second[k] = .999*v[k]+.001*mx.square(g[k])
+        delta = first[k]/c1/(mx.sqrt(second[k]/c2)+1e-8)
+        new[k] = params[k]-lr*delta
+    return new,first,second
 
 
 class Adam:
@@ -92,13 +135,53 @@ class Adam:
 
     def step(self,batch,depth,i):
         nll,g = self.grad(self.params,*batch,depth)
-        lr = min(1.,i/512)*(.0055+.0045*math.cos(math.pi*max(0,i-512)/(48397-512)))
-        for k in self.params:
-            self.m[k] = .9*self.m[k]+.1*g[k]
-            self.v[k] = .999*self.v[k]+.001*mx.square(g[k])
-            delta = self.m[k]/(1-.9**i)/(mx.sqrt(self.v[k]/(1-.999**i))+1e-8)
-            self.params[k] = self.params[k]-lr*delta
+        self.params,self.m,self.v = adam_update(
+            self.params,self.m,self.v,g,schedule(i),1-.9**i,1-.999**i)
+        return self.finish(nll,i)
+
+    def finish(self,nll,i):
         mx.eval(nll,self.params,self.m,self.v)
-        if not math.isfinite(nll.item()):
+        value = nll.item()
+        if not math.isfinite(value):
             raise ArithmeticError(i)
-        return nll.item()
+        return value
+
+
+def packed_inputs(net,y):
+    """Time-major arrays. Same FP32 parity recurrence as Conditional."""
+    ids = np.ascontiguousarray(y.numpy().T,dtype=np.int32)
+    x = np.empty_like(ids)
+    x[0],x[1:] = net.bos,ids[:-1]
+    f = np.zeros((*ids.shape,66),dtype=np.float32)
+    flat = f.reshape(-1,66)
+    t = np.arange(ids.size)
+    flat[t,x.ravel()//32] = 1
+    flat[t,32+x.ravel()%32] = 1
+    r = np.zeros(len(x[0]),dtype=np.float32)
+    for i,bit in enumerate((x%2).astype(np.float32)):
+        r = (r+bit)*.5
+        f[i,:,64],f[i,:,65] = 1-r,r
+    return mx.array(x),mx.array(f),mx.array(ids)
+
+
+class CompiledAdam(Adam):
+    """Depth-keyed graphs; parameters, moments and schedule are explicit inputs."""
+    def __init__(self,net):
+        super().__init__(net)
+        self.graphs = {}
+        self.grad = mx.value_and_grad(lambda p,x,f,y,d: loss(p,x,f,y,d,fast=True))
+
+    def build(self,depth):
+        grad = self.grad
+        def update(params,m,v,x,f,y,lr,c1,c2):
+            nll,g = grad(params,x,f,y,depth)
+            return nll,*adam_update(params,m,v,g,lr,c1,c2)
+        return mx.compile(update)
+
+    def step(self,batch,depth,i):
+        if depth not in self.graphs:
+            self.graphs[depth] = self.build(depth)
+        nll,self.params,self.m,self.v = self.graphs[depth](
+            self.params,self.m,self.v,*batch,mx.array(schedule(i)),
+            mx.array(1-.9**i),mx.array(1-.999**i))
+        return self.finish(nll,i)

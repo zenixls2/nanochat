@@ -6,7 +6,7 @@ import time
 import mlx.core as mx
 import numpy as np
 import torch
-from nanochat.srn_backprop import Adam,ROWS,inputs,export
+from nanochat.srn_backprop import Adam,CompiledAdam,ROWS,inputs,packed_inputs,export,weights,read_kernels
 from scripts.srn_vector_train import check,fresh,prepare,digest,score,pair
 from nanochat.srn_residual import Residual
 from nanochat.srn_geometric import Geometric
@@ -101,37 +101,112 @@ def preflight(static):
     print("PASS BP gradients vs original torch autograd (0/1/4/16), causal, fit, replay, EM switch",flush=True)
 
 
+def compare(a,b,atol,rtol):
+    torch.testing.assert_close(torch.tensor(np.array(a)),torch.tensor(np.array(b)),
+                               atol=atol,rtol=rtol)
+
+
+def fast_check():
+    net = make(False)
+    opt,fast = Adam(net),CompiledAdam(net)
+    rng = torch.Generator().manual_seed(73)
+    y = torch.randint(1015,(32,64),generator=rng)
+    for k in ("accept","gate"):
+        w = opt.params[k]
+        opt.params[k] = fast.params[k] = .4*mx.sin(mx.arange(w.size).reshape(w.shape))
+    a,b = inputs(net,y),packed_inputs(net,y)
+    for x,z in zip(a,b,strict=True):
+        compare(x,z,0,0)
+    altered = y.clone()
+    altered[:,32:] = 42
+    later = packed_inputs(net,altered)
+    def prefix(params,x):
+        path = read_kernels(weights(params),x,3,False,True)
+        return path[-1][:33,...,0].mean()
+    probe = mx.value_and_grad(prefix)
+    left,g = probe(fast.params,b[0])
+    right,h = probe(fast.params,later[0])
+    compare(left,right,1e-7,0)
+    for k in g:
+        compare(g[k],h[k],1e-7,1e-4)
+    for d in (0,7,16):
+        la,ga = opt.grad(opt.params,*a,d)
+        lb,gb = fast.grad(fast.params,*b,d)
+        mx.eval(la,lb,ga,gb)
+        compare(la,lb,2e-5,0)
+        for k in ga:
+            compare(ga[k],gb[k],1e-7,1e-3)
+    for i,d in enumerate((7,0,7,16,1),1):
+        assert abs(opt.step(a,d,i)-fast.step(b,d,i))<2e-5
+        for state in ("params","m","v"):
+            for k,v in getattr(opt,state).items():
+                compare(v,getattr(fast,state)[k],2e-6 if state=="params" else 1e-8,2e-4)
+    export(net,fast.params)
+    clone = make(False)
+    clone.load_state_dict(net.state_dict())
+    torch.testing.assert_close(net.predict(y[:2,:5]),clone.predict(y[:2,:5]))
+    print("PASS fast features, production gradients, Adam decay/reuse, export",flush=True)
+
+
+def bench(cache,depths):
+    """Fresh optimizers with identical inputs and step numbers, reference first."""
+    with cache.open("rb") as f:
+        data = torch.tensor(np.fromfile(f,dtype="<u2",count=320*2048).astype("int64")).view(-1,32,64)
+    for trainer,prep in ((Adam,inputs),(CompiledAdam,packed_inputs)):
+        net = make(False)
+        opt = trainer(net)
+        mx.reset_peak_memory()
+        start = time.monotonic()
+        times = []
+        for i,y in enumerate(data,1):
+            d = int(depths[i-1])
+            t = time.monotonic()
+            nll = opt.step(prep(net,y),d,i)
+            times.append(time.monotonic()-t)
+        warm = sum(times[64:])
+        print(trainer.__name__,dict(cold_s=time.monotonic()-start,warm_s=warm,
+              tok_s=256*2048/warm,nll=nll,metal_peak=mx.get_peak_memory()),flush=True)
+
+
 def main(data,out):
     torch.set_num_threads(4)
     mx.set_cache_limit(64<<20)
     static = out.name in ("r59bpcheck","r59bp")
     print("BP architecture", "R59" if static else "R72-W",flush=True)
     preflight(static)
+    fast = out.name in ("r73packed","r73fast")
+    if fast:
+        fast_check()
     if out.name in ("r73check","r59bpcheck"):
         return
-    assert out.name in ("r73bp","r59bp")
+    assert fast or out.name in ("r73bp","r59bp")
     out.mkdir(exist_ok=False)
     cache,val,lens,bos = prepare(data,out)
     assert digest(cache)=="46c671ffff67150ffd3b72324bc4ad1c578c78beb610ac5d06a0a4579ce0cf8d"
     assert digest(out/"bpe.json")=="00e572305f4db24ffbda6362563829b522dc7db7d40b54eba7dab8d2aabc71c0"
     assert val.numel()==103680 and int(lens[val].sum())==262007 and bos==1015
     assert cache.stat().st_size//4096==48397
+    depths = torch.randint(17,(48397,),generator=torch.Generator().manual_seed(58))
+    if out.name=="r73packed":
+        bench(cache,depths)
+        cache.unlink()
+        return
     m = make(static)
-    opt = Adam(m,static)
+    opt = CompiledAdam(m) if fast else Adam(m,static)
+    prep = packed_inputs if fast else inputs
     export(m,opt.params)
     initial = score(m,val)["bpb"]
     assert abs(initial-3.9834580060090694)<2e-6
     print("PASS matched step 0",initial,flush=True)
     (out/"config.json").write_text(json.dumps(dict(architecture="R59" if static else "R72-W",
-        width=None if static else 32,sites=16,depth=16,trainer="bp")))
-    depths = torch.randint(17,(48397,),generator=torch.Generator().manual_seed(58))
+        width=None if static else 32,sites=16,depth=16,trainer="bp",compiled=fast)))
     best,elapsed = float("inf"),0.
     with cache.open("rb") as f:
         for i,d in enumerate(depths.tolist(),1):
             y = torch.from_numpy(np.fromfile(f,dtype="<u2",count=2048).astype("int64")).view(32,64)
             assert y.max()<bos
             start = time.monotonic()
-            opt.step(inputs(m,y),d,i)
+            opt.step(prep(m,y),d,i)
             elapsed += time.monotonic()-start
             if i in (256,1024,48397) or i%8192==0:
                 export(m,opt.params)
