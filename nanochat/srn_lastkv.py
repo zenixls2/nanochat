@@ -42,9 +42,12 @@ def chunk(p,x,rounds,state=None):
                 near = prev[i]+g*(near-prev[i])
             kv = mx.concatenate(([old] if old is not None else [])+[near,here],1)
         att = read(q,kv,lag,p["position"+s],p["read"+s])
+        previous = h
         h = h+z+att
         a,b = mx.split(rms(h)@p["glu"+s],2,-1)
         h = h+(a*mx.sigmoid(a)*b)@p["down"+s]
+        if "step" in p and i>=3:
+            h = previous+mx.sigmoid(p["step"])*(h-previous)
     diff = read(q,kv,lag,p["short"],p["read2"])-att
     if prev is not None:
         old = prev[-1] if old is None else mx.concatenate([old,prev[-1]],1)
