@@ -1,0 +1,79 @@
+"""R83 shared exits. Inputs and targets are time major; states are batch major."""
+import mlx.core as mx
+from .srn_lastkv_fast import FastLoop, norm, reads, update, _observed
+
+WEIGHTS = (.05,.15,.45,.35)
+
+
+def begin(p,x,state):
+    e = p["E"][x.T]
+    old,prev,tail = state if state is not None else (None,None,e[:,:1])
+    h = e+mx.concatenate([tail,e[:,:-1]],1)@p["lag"]
+    start = (0 if old is None else old.shape[1])+(0 if prev is None else prev[0].shape[1])
+    lag = mx.arange(start,start+len(x))[:,None]-mx.arange(start+len(x))[None,:]
+    return h,lag,old,prev,e[:,-1:]
+
+
+def layers(p,x,state,depth):
+    h,lag,old,prev,tail = begin(p,x,state)
+    slots = []
+    for i in range(depth+1):
+        s = "2" if i else ""
+        z = norm(h)
+        qkv = z@p["memory"+s]
+        here = qkv[...,8:]
+        slots.append(here)
+        kv = here
+        if prev is not None:
+            near = prev[i]+mx.sigmoid(p["blend"][min(i,1)])*(prev[-1]-prev[i])
+            kv = mx.concatenate(([old] if old is not None else [])+[near,here],1)
+        att = reads(qkv[...,:8],kv,lag,p["position"+s],p["short"] if i else None)@p["read"+s]
+        if i:
+            att,short = mx.split(att,2,1)
+        h = update(p,s,h,z,att,i)
+        if i:
+            yield h,short-att,slots,tail
+
+
+def commit(state,slots,tail,d):
+    old = None
+    if state is not None:
+        old,prev,_ = state
+        old = prev[-1] if old is None else mx.concatenate([old,prev[-1]],1)
+    # Clamp unavailable layers to the last executed layer, per sequence.
+    kept = [slots[0],slots[1]]
+    for i in range(2,5):
+        kept.append(mx.where(d[:,None,None]>=i,slots[i],kept[-1]) if i<len(slots) else kept[-1])
+    return old,kept,tail
+
+
+def project(p,x,h,diff):
+    u = norm(h)
+    r = mx.sigmoid(u@p["route"])
+    reps = mx.stack([norm(h+diff)@p["out"],u@p["other"]],2)
+    return mx.concatenate([r,1-r],-1),reps@p["E"].T+p["gate"][x.T%16][...,None,:]
+
+
+def logprob(r,z,y):
+    ll = mx.take_along_axis(z,y.T[...,None,None],-1)[...,0]-mx.logsumexp(z,-1)
+    return mx.logsumexp(mx.log(r)+ll,-1)
+
+
+def loss(p,x,depths,y,depth):
+    state = None
+    sums = 0.
+    for c,t in enumerate(range(0,len(x),16)):
+        sl = slice(t,t+16)
+        for j,(h,diff,slots,tail) in enumerate(layers(p,x[sl],state,depth)):
+            r,z = project(p,x[sl],h,diff)
+            ll = _observed(z,y[sl].T)[0]
+            bias = ll.max(-1,keepdims=True)
+            sums = sums-WEIGHTS[j]*(mx.log((r*mx.exp(ll-bias)).sum(-1))+bias[...,0]).sum()
+        state = commit(state,slots,tail,depths[c])
+    return sums/y.size
+
+
+class ExitAdam(FastLoop):
+    def __init__(self,net):
+        super().__init__(net)
+        self.grad = mx.value_and_grad(loss)
