@@ -6,11 +6,17 @@ import time
 import mlx.core as mx
 import torch
 from nanochat.srn_inside import predict as original
-from nanochat.srn_lastkv import LoopAdam, chunk, loss, predict
+from nanochat.srn_lastkv import LoopAdam, chunk, loss, predict, head
 from nanochat.srn_repr import rms
 from scripts.srn_r80 import batches, shifted, prepare, digest, compare, make
 
 ARMS = {"once":(1,None),"tied":(3,None),"last":(3,16)}
+
+
+def log_target(p,x,y,rounds,size):
+    r,z = head(p,x,rounds,size)
+    local = mx.take_along_axis(z,y[...,None,None],axis=-1)[...,0]-mx.logsumexp(z,-1)
+    return mx.logsumexp(mx.log(r)+local,-1)
 
 
 def verify():
@@ -31,6 +37,13 @@ def verify():
             if size:
                 assert mx.abs(g[key]).max().item()>0,key
         prob = predict(p,x,rounds,size)
+        compare(log_target(p,x,y,rounds,size),
+                mx.log(mx.take_along_axis(prob,y[...,None],-1)[...,0]),5e-6,0)
+        extreme = dict(p,gate=mx.where(mx.arange(1024)==0,-200.,p["gate"]))
+        ids = mx.zeros_like(y)
+        rare = log_target(extreme,x,ids,rounds,size)
+        assert mx.isfinite(rare).all().item() and rare.max().item() < -150
+        compare(-rare.mean(),loss(extreme,x,ids,rounds,size),1e-4,0)
         compare(prob.sum(-1),mx.ones(x.shape),2e-6,0)
         altered = mx.concatenate([x[:35],(x[35:]+71)%1015])
         compare(prob[:35],predict(p,altered,rounds,size)[:35],2e-6,0)
@@ -66,13 +79,13 @@ def verify():
 def score(p,val,rounds,size):
     @mx.compile
     def bits(x,y):
-        dist = predict(p,x,rounds,size)
-        return -mx.log2(mx.take_along_axis(dist,y[...,None],-1)).sum((1,2))
+        return -log_target(p,x,y,rounds,size).sum(1)/math.log(2)
     target = mx.zeros((64,))
     for batch in val.split(32):
         x,_,y = shifted(batch)
         target = target+bits(x,y)
         mx.eval(target)
+    assert mx.isfinite(target).all().item()
     return target.sum().item()/262007,(target.reshape(4,16).sum(-1)/25920).tolist()
 
 
@@ -127,6 +140,17 @@ def main(data,out):
     assert digest(cache)=="46c671ffff67150ffd3b72324bc4ad1c578c78beb610ac5d06a0a4579ce0cf8d"
     assert digest(out/"bpe.json")=="00e572305f4db24ffbda6362563829b522dc7db7d40b54eba7dab8d2aabc71c0"
     assert val.numel()==103680 and int(lens[val].sum())==262007 and bos==1015
+    if out.name=="r81audit":
+        path = data/"r81full"/"last.npz"
+        assert digest(path)=="ad956530cd89b014d8c5350a4db104f1ae0fd2d335bf2ccec78616ae7408c750"
+        p = mx.load(str(path))
+        for n,s in ((3,16),(1,16),(2,16),(4,16),(3,None)):
+            bpb,parts = score(p,val,n,s)
+            if (n,s)==(3,16):
+                assert abs(bpb-2.11004)<2e-6
+            print("log replay",n,s,bpb,parts,flush=True)
+        cache.unlink()
+        return
     full = out.name=="r81full"
     for arm in (("last",) if full else ARMS):
         run(out,cache,val,arm,48397 if full else 1024)

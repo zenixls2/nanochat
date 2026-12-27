@@ -77,3 +77,21 @@ and checks every cache promotion and preservation of the first deep chunk.
 `last` trains for 48397 updates. Cache contents are computed per example,
 never optimizer variables or checkpoint inputs. Record best logged and final
 weights separately. Report validation minima separately from the final score.
+
+## Full run and log-domain audit
+
+99,117,056 training targets, 751.32 training seconds, 131,927 warm tokens/s,
+525.8 MiB sampled RSS. Last and best logged BPB 2.110040, SHA-256
+`ad956530cd89b014d8c5350a4db104f1ae0fd2d335bf2ccec78616ae7408c750`.
+Learned previous-chunk deep fractions: stem .07756, shared .002655.
+Older chunks use deep KV regardless of these fractions.
+
+`r81audit` replays the frozen checkpoint with logsumexp over vocabulary
+and branches. The probability-first metric underflowed for R=1. Added
+an extreme-logit check against the Metal loss plus ordinary probability
+parity checks. R=1/2/3/4: 3.660856/2.262931/2.110040/2.158333 BPB.
+At R=3 replacing LastKV by per-layer history gives 2.118200. The main
+difference is in chunk four (5.24928 vs 5.33160 bits/token). This is a
+frozen intervention; the per-layer arm did not get its own full training.
+R80-E scored 2.127012 with a different depth schedule. No general reasoning
+result follows from one seed on the reused 64-token validation windows.
