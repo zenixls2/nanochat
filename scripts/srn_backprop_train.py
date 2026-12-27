@@ -174,9 +174,24 @@ def main(data,out):
     static = out.name in ("r59bpcheck","r59bp")
     print("BP architecture", "R59" if static else "R72-W",flush=True)
     preflight(static)
-    fast = out.name in ("r73packed","r73fast")
+    cap = out.name=="r74full"
+    fast = cap or out.name in ("r73packed","r73fast")
     if fast:
         fast_check()
+    def model():
+        m = make(static)
+        if cap:
+            from scripts.srn_refresh import Refresh
+            deploy = Refresh(32)
+            deploy.load_state_dict(m.state_dict())
+            deploy.reset(1.)
+            return deploy
+        return m
+    if cap:
+        from scripts.srn_refresh import checks
+        probe = model()
+        probe.accept.copy_(torch.linspace(.2,.8,probe.accept.numel()).reshape_as(probe.accept))
+        checks(probe)
     if out.name in ("r73check","r59bpcheck"):
         return
     assert fast or out.name in ("r73bp","r59bp")
@@ -191,15 +206,16 @@ def main(data,out):
         bench(cache,depths)
         cache.unlink()
         return
-    m = make(static)
-    opt = CompiledAdam(m) if fast else Adam(m,static)
+    m = model()
+    opt = CompiledAdam(m,"cap" if cap else "full") if fast else Adam(m,static)
     prep = packed_inputs if fast else inputs
     export(m,opt.params)
     initial = score(m,val)["bpb"]
     assert abs(initial-3.9834580060090694)<2e-6
     print("PASS matched step 0",initial,flush=True)
     (out/"config.json").write_text(json.dumps(dict(architecture="R59" if static else "R72-W",
-        width=None if static else 32,sites=16,depth=16,trainer="bp",compiled=fast)))
+        width=None if static else 32,sites=16,depth=16,trainer="bp",compiled=fast,
+        refresh_cap=2 if cap else None)))
     best,elapsed = float("inf"),0.
     with cache.open("rb") as f:
         for i,d in enumerate(depths.tolist(),1):
@@ -221,7 +237,7 @@ def main(data,out):
                 best = min(best,line["bpb"])
     (out/"latest.pt").replace(out/"final.pt")
     for name,expected in (("best",best),("final",line["bpb"])):
-        net = make(static)
+        net = model()
         path = out/(name+".pt")
         net.load_state_dict(torch.load(path,weights_only=True))
         assert abs(score(net,val)["bpb"]-expected)<1e-7

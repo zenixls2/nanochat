@@ -45,7 +45,15 @@ def prefix_kernel(q,key,v,s):
     return raw/raw.sum(-1,keepdims=True)
 
 
-def read_kernels(w,x,depth,static,fast):
+def apply_read(p,x):
+    if isinstance(p,tuple):
+        q,H,s,den = p
+        y = s*x
+        return (7*y+q@(H@y))/den
+    return p@x
+
+
+def read_kernels(w,x,depth,static,fast,factored=False):
     if not depth:
         return []
     Q,K,V = w["query"],w["key"],w["value"]
@@ -80,23 +88,51 @@ def read_kernels(w,x,depth,static,fast):
             q = mx.softmax(logq+groups.mean(-2),axis=-1)
             key = basekey*mx.exp((groups*gain[:,None]).mean(-2).mean(-2))
             v = mx.softmax(logv+h.mean(-1),axis=-1)
-        p = prefix_kernel(q,key,v,s)
+        if factored:
+            H = mx.cumsum(key[...,None]*v[...,None,:],0)/mx.cumsum(key,0)[...,None]
+            col = s[...,None]
+            p = q,H,col,7*col+q@(H@col)
+        else:
+            p = prefix_kernel(q,key,v,s)
         kernels.append(p)
         if l+1<depth:
             drive = (accept_drive if fast else 4*(s-.5)[...,None])*(1+4*q)
             impulse = drive@expand.T if fast else (drive[...,None,:]*gain[:,None]).reshape(h.shape)
-            h = mx.tanh(impulse if fast and l==0 else .5*h+.5*(p@h)+impulse)
+            h = mx.tanh(impulse if fast and l==0 else .5*h+.5*apply_read(p,h)+impulse)
     return kernels
 
 
-def loss(params,x,features,y,depth,*,static=False,fast=False):
+def transport(kernels,u,depth,mode):
+    if mode=="tree":
+        while len(kernels)>1:
+            kernels = [a@b for a,b in zip(kernels[::2],kernels[1::2])] + (
+                kernels[-1:] if len(kernels)%2 else [])
+    if mode in ("cap","repeat") and depth>2:
+        if mode=="repeat":
+            kernels = kernels[:1]+kernels[1:]*(depth-1)
+        else:
+            p = kernels[-1]
+            n = depth-1
+            while n:
+                if n&1:
+                    u = (p@u[...,None]).squeeze(-1)
+                n >>= 1
+                if n:
+                    p = p@p
+            kernels = kernels[:1]
+    for p in reversed(kernels):
+        u = apply_read(p,u[...,None]).squeeze(-1)
+    return u
+
+
+def loss(params,x,features,y,depth,*,static=False,fast=False,mode="full"):
     w = weights(params)
-    kernels = read_kernels(w,x,depth,static,fast)
+    refresh = min(depth,2) if mode in ("cap","repeat") else depth
+    kernels = read_kernels(w,x,refresh,static,fast,mode=="factored")
     gate = mx.exp(features@mx.log(w["gate"]))
     z = gate@w["b"].T
     u = w["b"].T[y]/z
-    for p in reversed(kernels):
-        u = (p@u[...,None]).squeeze(-1)
+    u = transport(kernels,u,depth,mode)
     A = (w["t"][:,:,None,:]*w["s"].transpose(1,2,0)[:,None]).reshape(80,80)
     prior = w["pi"]
     scales = []
@@ -166,10 +202,11 @@ def packed_inputs(net,y):
 
 class CompiledAdam(Adam):
     """Depth-keyed graphs; parameters, moments and schedule are explicit inputs."""
-    def __init__(self,net):
+    def __init__(self,net,mode="full"):
         super().__init__(net)
         self.graphs = {}
-        self.grad = mx.value_and_grad(lambda p,x,f,y,d: loss(p,x,f,y,d,fast=True))
+        assert mode in ("full","tree","cap","repeat","factored")
+        self.grad = mx.value_and_grad(lambda p,x,f,y,d: loss(p,x,f,y,d,fast=True,mode=mode))
 
     def build(self,depth):
         grad = self.grad
