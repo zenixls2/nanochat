@@ -1,4 +1,4 @@
-"""Paired short-run speed and weight checks for the R78 Mix objective."""
+"""Paired short run or full fast retraining of the R78 Mix objective."""
 import sys
 import time
 from pathlib import Path
@@ -37,17 +37,21 @@ def main(data,out):
     assert digest(out/"bpe.json")=="00e572305f4db24ffbda6362563829b522dc7db7d40b54eba7dab8d2aabc71c0"
     assert val.numel()==103680 and int(lens[val].sum())==262007 and bos==1015
     ds = torch.randint(17,(48397,),generator=torch.Generator().manual_seed(58)).tolist()
-    for fast in (False,True):
+    full = out.name=="r80fast"
+    steps = len(ds) if full else 1024
+    for fast in ((True,) if full else (False,True)):
         opt = FastAdam(make(False)) if fast else HybridAdam(make(False),"mix")
         assert abs(score(opt.params,val)-3.9571462)<3e-6
         start = time.monotonic()
         with cache.open("rb") as stream:
-            for i,d in enumerate(ds[:1024],1):
+            for i,d in enumerate(ds[:steps],1):
                 batch = torch.from_numpy(np.fromfile(stream,"<u2",2048).astype("int64")).view(32,64)
                 assert batch.max()<1015
                 opt.step(shifted(batch),d,i)
                 if i==64:
                     warm = time.monotonic()
+                if full and i%8192==0:
+                    print("step",i,"elapsed",time.monotonic()-start,flush=True)
         end = time.monotonic()
         bpb = score(opt.params,val)
         path = out/("fast.npz" if fast else "ref.npz")
@@ -57,7 +61,8 @@ def main(data,out):
         x,f,y = shifted(val[:3])
         compare(-mx.log(mx.take_along_axis(predict(p,x),y[...,None],axis=-1)).mean(),
                 opt.grad(p,x,f,y,16)[0],2e-5,0)
-        print("fast",fast,"BPB",bpb,"elapsed",end-start,"warm",960*2048/(end-warm),flush=True)
+        print("fast",fast,"BPB",bpb,"elapsed",end-start,"warm",(steps-64)*2048/(end-warm),
+              "SHA",digest(path),flush=True)
     cache.unlink()
 
 
