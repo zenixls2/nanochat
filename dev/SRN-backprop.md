@@ -28,6 +28,15 @@ at nonconstant acceptance, plus causal and checkpoint tests before scoring.
 Validation uses only the original prediction path. Same split, initial
 probabilities within FP32 tolerance, depth draws and fixed-16 evaluation.
 
+## R73 completed
+
+At 48,397 updates the R72-W architecture reached 2.61983341 BPB with BP
+vs 3.00255973 with its EM recipe (12.75% lower). The final checkpoint was
+also the best recorded. Both replays passed. Update time 2,089.43 s,
+sampled peak RSS 561.9 MiB. Remote permutation changed predictions by TV
+.0400825 but changed loss by −.00006244 bits/token. Sensitivity increased;
+the perturbation gives no evidence of useful remote prediction on average.
+
 ## R59 BP control
 
 `r59bp` keeps Q, K and V static across rounds **at each prefix**.
