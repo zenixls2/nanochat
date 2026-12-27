@@ -35,3 +35,32 @@ latency path breaks early and still commits the selected unblended KV.
 Latency is eager 64-token prefill including decision synchronization and
 output logits, median over 32 sequences after three warmups, not token
 generation. Fixed and adaptive modes use the same runner.
+
+## Results
+
+98,304,000 ClimbMix targets, 1,271.0 training seconds, 77,500 warm tok/s,
+536.1 MiB sampled RSS. The last 813,056 training tokens supplied 50,816
+calibration chunks. Validation: the reused 103,680 tokens, 6,480 chunks.
+Frozen D5 (outside supervision): 2.117673 BPB. Controller peak 686.6 MiB.
+
+| Price or fixed depth | Mean rounds | BPB | Median ms |
+|---|---:|---:|---:|
+| D1 | 1 | 2.122908 | 1.258 |
+| D2 | 2 | 2.117594 | 1.862 |
+| D3 | 3 | 2.116261 | 2.437 |
+| D4 | 4 | 2.116371 | 3.047 |
+| 0 | 3.244 | 2.116258 | 5.618 |
+| .001 | 3.061 | 2.116245 | 6.213 |
+| .005 | 2.022 | 2.117553 | 3.796 |
+| .01 | 1.358 | 2.121385 | 3.011 |
+| .02 | 1.003 | 2.122855 | 2.375 |
+
+Dynamic stopping did not deliver a practical win. Decisions mostly tracked
+price, and host synchronization at each exit outweighed skipped rounds.
+The .001 difference vs fixed D3 is tiny, with extra mean compute. Use
+fixed D2 for this runner when trading a little quality for latency.
+R81 remains best at fixed D3. One seed, no reasoning benchmark.
+
+Guarded `r83full` and `r83policy` passed weighted-only preflight, split
+and hash checks, mixed-gradient replay, suffix edits, forced depth parity,
+label-independent features, batched vs actual early exit and reload.
