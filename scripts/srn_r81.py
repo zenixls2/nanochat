@@ -7,6 +7,7 @@ import mlx.core as mx
 import torch
 from nanochat.srn_inside import predict as original
 from nanochat.srn_lastkv import LoopAdam, chunk, loss, predict
+from nanochat.srn_repr import rms
 from scripts.srn_r80 import batches, shifted, prepare, digest, compare, make
 
 ARMS = {"once":(1,None),"tied":(3,None),"last":(3,16)}
@@ -41,14 +42,23 @@ def verify():
     assert mx.abs(prob-predict(p,x,1,16)).max().item()>1e-6
     zero = {k:mx.zeros_like(v) for k,v in p.items()}
     compare(predict(zero,x),mx.full(prob.shape,1/1024),1e-7,0)
-    _,_,state = chunk(p,x[:16],3)
+    final,_,state = chunk(p,x[:16],3)
+    # On chunk zero, stopping one round early exposes the last attention input.
+    before,_,_ = chunk(p,x[:16],2)
+    projected = (rms(before)@p["memory2"])[...,8:]
+    compare(state[1][-1],projected,2e-6,0)
+    assert mx.abs(projected-(rms(final)@p["memory2"])[...,8:]).max().item()>1e-5
     # Isolate the path from the next chunk's hidden state to the old final KV.
     def later(kv):
         h,_,_ = chunk(p,x[16:32],3,(None,state[1][:-1]+[kv],state[2]))
         return h.sum()
     assert mx.abs(mx.grad(later)(state[1][-1])).max().item()>0
     for t in (16,32,48):
+        previous = state[1][-1]
         _,_,state = chunk(p,x[t:t+16],3,state)
+        compare(state[0][:,-16:],previous,0,0)
+        compare(state[0][:,:16],projected,2e-6,0)
+    print("PASS final attention input KV, previous-only promotion and immutable old history",flush=True)
     assert state[0].shape==(2,48,40) and len(state[1])==4
     print("PASS R80 single, gradients, cross-chunk credit, prefix replay, depth, cache, zero",flush=True)
 
@@ -66,7 +76,7 @@ def score(p,val,rounds,size):
     return target.sum().item()/262007,(target.reshape(4,16).sum(-1)/25920).tolist()
 
 
-def run(out,cache,val,arm):
+def run(out,cache,val,arm,steps):
     rounds,size = ARMS[arm]
     opt = LoopAdam(make(False),rounds,size)
     count = sum(v.size for v in opt.params.values())
@@ -74,10 +84,22 @@ def run(out,cache,val,arm):
     assert count<=123000 and abs(initial-3.9571462)<3e-6
     print("start",arm,count,initial,flush=True)
     start = time.monotonic()
-    for i,batch in enumerate(batches(cache,1024),1):
+    excluded = 0.
+    best = math.inf
+    for i,batch in enumerate(batches(cache,steps),1):
         opt.step(shifted(batch),2,i)
         if i==64:
             warm = time.monotonic()
+        if steps>1024 and (i==1024 or i%8192==0 or i==steps):
+            mark = time.monotonic()
+            metric = score(opt.params,val,rounds,size)[0]
+            assert math.isfinite(metric)
+            if metric<best:
+                best = metric
+                mx.savez(str(out/"best.npz"),**opt.params)
+            print("step",i,"BPB",metric,"seconds",mark-start-excluded,
+                  "blend",mx.sigmoid(opt.params["blend"]).tolist(),flush=True)
+            excluded += time.monotonic()-mark
     end = time.monotonic()
     bpb,parts = score(opt.params,val,rounds,size)
     assert math.isfinite(bpb)
@@ -85,8 +107,11 @@ def run(out,cache,val,arm):
     mx.savez(str(path),**opt.params)
     p = mx.load(str(path))
     assert p.keys()==opt.params.keys() and abs(score(p,val,rounds,size)[0]-bpb)<1e-6
-    print(arm,"BPB",bpb,"bits/token by chunk",parts,"seconds",end-start,
-          "warm",960*2048/(end-warm),"PASS replay",digest(path),flush=True)
+    print(arm,"BPB",bpb,"bits/token by chunk",parts,"seconds",end-start-excluded,
+          "warm",(steps-64)*2048/(end-warm-excluded),"PASS replay",digest(path),flush=True)
+    if steps>1024:
+        assert abs(score(mx.load(str(out/"best.npz")),val,rounds,size)[0]-best)<1e-6
+        print("PASS best",best,digest(out/"best.npz"),flush=True)
     if size:
         for n,s in ((1,16),(2,16),(4,16),(3,None)):
             print("frozen last",n,s,score(p,val,n,s),flush=True)
@@ -102,8 +127,9 @@ def main(data,out):
     assert digest(cache)=="46c671ffff67150ffd3b72324bc4ad1c578c78beb610ac5d06a0a4579ce0cf8d"
     assert digest(out/"bpe.json")=="00e572305f4db24ffbda6362563829b522dc7db7d40b54eba7dab8d2aabc71c0"
     assert val.numel()==103680 and int(lens[val].sum())==262007 and bos==1015
-    for arm in ARMS:
-        run(out,cache,val,arm)
+    full = out.name=="r81full"
+    for arm in (("last",) if full else ARMS):
+        run(out,cache,val,arm,48397 if full else 1024)
         mx.clear_cache()
     cache.unlink()
 

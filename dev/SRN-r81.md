@@ -54,3 +54,26 @@ pins passed; checks include R80-E single-round parity, prefix causality,
 partial chunk replay, nonzero cross-chunk gradient, normalized probabilities,
 full-softmax vs Metal loss and parameter gradients, zeroed weights and
 checkpoint reload. No performance claim for incremental generation.
+
+## Placement audit and full-shard retraining
+
+Compare the official [reusekv training implementation](https://github.com/Zefan-Cai/LastKV/blob/main/llm/train/custom_models/recurrent_transformer_aggregate_kv_v254_reusekv/modeling_recurrent_transformer.py):
+the attention returns its own projected K,V next to the attention output.
+The chunk loop rotates caches only after the last layer. R81 follows this
+placement, retaining its own lag-based attention and tied reasoning weights.
+
+```
+last round input -> RMS -> QKV -> causal attention -> residual/FFN -> heads
+                           | K,V
+                           +--> current layer slot
+                                -> previous chunk after completion
+                                -> deep-only history one boundary later
+```
+
+The guard now compares the first chunk's final slot against an independent
+one-round-shorter forward plus KV projection, rejects a post-FFN projection,
+and checks every cache promotion and preservation of the first deep chunk.
+`r81full` initializes all parameters and Adam moments from scratch; only
+`last` trains for 48397 updates. Cache contents are computed per example,
+never optimizer variables or checkpoint inputs. Record best logged and final
+weights separately. Report validation minima separately from the final score.
