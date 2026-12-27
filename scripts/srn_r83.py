@@ -58,15 +58,15 @@ def data_for(data,out):
     return cache,val
 
 
-def main(data,out):
+def main(data,out,*,optimizer=ExitAdam,verify_model=check,evaluate=score):
     torch.set_num_threads(4)
     mx.set_cache_limit(64<<20)
     assert mx.default_device().type==mx.gpu
-    check()
+    verify_model()
     mx.clear_cache()
     cache,val = data_for(data,out)
-    opt = ExitAdam(make(False))
-    initial = score(opt.params,val,3,16)[0]
+    opt = optimizer(make(False))
+    initial = evaluate(opt.params,val,3,16)[0]
     assert abs(initial-3.9571462)<3e-6
     print("start",initial,flush=True)
     gen = torch.Generator().manual_seed(83)
@@ -95,7 +95,7 @@ def main(data,out):
             mx.savez(str(path),**opt.params)
             p = mx.load(str(path))
             assert p.keys()==opt.params.keys() and all(mx.array_equal(p[k],opt.params[k]).item() for k in p)
-            vals = [score(p,val,d,16)[0] for d in range(1,6)]
+            vals = [evaluate(p,val,d,16)[0] for d in range(1,6)]
             print(i,"BPB",vals,"seconds",mark-start-excluded,"warm",
                   (i-64)*2048/(mark-warm-excluded),"replay",digest(path),flush=True)
             excluded += time.monotonic()-mark

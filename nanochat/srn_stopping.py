@@ -44,7 +44,7 @@ def fit(x,y,price):
     return np.stack(w[::-1]).astype("float32")
 
 
-def forward(p,x,policy):
+def forward(p,x,policy,*,resident=False):
     """policy = fixed integer or [3,F] learned continuation margins."""
     state = None
     routes,logits,chosen = [],[],[]
@@ -62,7 +62,7 @@ def forward(p,x,policy):
             if not fixed and j<4:
                 margin = features(h,diff,c)@policy[j-1]
                 d = mx.where((d>j)&(margin<=0),j,d)
-                if x.shape[1]==1 and d.item()==j:
+                if not resident and x.shape[1]==1 and d.item()==j:
                     break
         state = commit(state,slots,tail,d)
         r,z = project(p,ids,take,correction)

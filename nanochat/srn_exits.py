@@ -42,7 +42,7 @@ def commit(state,slots,tail,d):
         old = prev[-1] if old is None else mx.concatenate([old,prev[-1]],1)
     # Clamp unavailable layers to the last executed layer, per sequence.
     kept = [slots[0],slots[1]]
-    for i in range(2,5):
+    for i in range(2,max(5,len(slots))):
         kept.append(mx.where(d[:,None,None]>=i,slots[i],kept[-1]) if i<len(slots) else kept[-1])
     return old,kept,tail
 
