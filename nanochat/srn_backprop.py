@@ -39,15 +39,22 @@ def inputs(net,y):
             mx.array(y.T.contiguous().int().numpy()))
 
 
-def loss(params,x,features,y,depth):
+def loss(params,x,features,y,depth,*,static=False):
     w = weights(params)
     Q,K,V = w["query"],w["key"],w["value"]
     s = w["accept"][x]
     prev = mx.concatenate([x[:1],x[:-1]])
-    h = mx.zeros((*x.shape,16,32))
-    gain = (mx.arange(8)+.5)/8+.5
+    if not static:
+        h = mx.zeros((*x.shape,16,32))
+        gain = (mx.arange(8)+.5)/8+.5
     kernels = []
-    for l in range(depth):
+    if static and depth:
+        # R59: one causal read per prefix, shared across all inner steps.
+        key = K.T[prev]
+        H = mx.cumsum(key[...,None]*V[x][...,None,:],0)/mx.cumsum(key,0)[...,None]
+        raw = (.875*mx.eye(16)+.125*(Q@H))*s[...,None,:]
+        kernels = [raw/raw.sum(-1,keepdims=True)]*depth
+    for l in range(0 if static else depth):
         groups = h.reshape(*x.shape,16,8,4)
         q = mx.softmax(mx.log(Q)+groups.mean(-2),axis=-1)
         key = K.T[prev]*mx.exp((groups*gain[:,None]).mean(-2).mean(-2))
@@ -77,11 +84,11 @@ def loss(params,x,features,y,depth):
 
 
 class Adam:
-    def __init__(self,net):
+    def __init__(self,net,static=False):
         self.params = init(net)
         self.m = {k:mx.zeros_like(p) for k,p in self.params.items()}
         self.v = self.m.copy()
-        self.grad = mx.value_and_grad(loss)
+        self.grad = mx.value_and_grad(lambda params,x,f,y,d: loss(params,x,f,y,d,static=static))
 
     def step(self,batch,depth,i):
         nll,g = self.grad(self.params,*batch,depth)

@@ -27,3 +27,18 @@ gradient agreement with PyTorch autograd on the original prediction path
 at nonconstant acceptance, plus causal and checkpoint tests before scoring.
 Validation uses only the original prediction path. Same split, initial
 probabilities within FP32 tolerance, depth draws and fixed-16 evaluation.
+
+## R59 BP control
+
+`r59bp` keeps Q, K and V static across rounds **at each prefix**.
+Use u=P^D e, differentiating every occurrence of P, including through
+prefix sums and acceptance normalization. D=0 gives identity. The original
+R59 `run` assumes positive depth, so the gradient check uses it at
+1, 4, 16 and explicit identity at zero. The matrix-power evaluation
+must reproduce that recurrent readout under asymmetric weights.
+The checkpoint uses R59 `Residual` keys, with no vector table or history.
+Do not call its default clock mixture for fixed-depth scores; use
+`scripts.srn_adaptive.run(m,x,16)[0]`. The training and export schedules
+match R73. Compare terminal BPB at the same target count. R59 EM used
+running sufficient statistics while R72-W used a damped batch surrogate,
+so the two EM results alone cannot isolate the effect of the vector loop.
