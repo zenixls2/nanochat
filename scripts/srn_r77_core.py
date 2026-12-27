@@ -21,6 +21,8 @@ BPE = "00e572305f4db24ffbda6362563829b522dc7db7d40b54eba7dab8d2aabc71c0"
 BUNDLE = "90a7c19e28ee7a52b4f6e1f87658deb9fde7f63deba2379045bdb1fe9ea5d200"
 # Add a reviewed R77 arm, directory and checkpoint digest before enabling it.
 RUNS = {
+    "mix": ("r78mix","14fdd5a4dd9e0717db101b612da30077b629a6537374e785628ac6cb1616eacd"),
+    "gpt": ("r59climb","e419709aa95ed5f42a551682c063bd32ef2c584ccce5d906d39429e4a960b14c"),
     "cmfulrwXW": ("r77wide","7fe30a06e2db785134a36980c81b470ffcaa4c045833a34dad89f7297f97145b"),
     "cmfulrwYZ": ("r77multi","9391ba5504cb1b6307099e0073f440624ba634e237f685005224e55e2dc46ef5"),
     "cmfulrw": ("r76full", "5cd3cedba017f1721ce0087d52fd3eacc2b5fd841b54ac99120ba46672202e62"),
@@ -40,11 +42,24 @@ class Compact:
 
     def __init__(self, params, arm):
         self.params, self.arm = params, arm
-        self.forward = mx.compile(self._forward)
+        self.forward = self._gpt if arm=="gpt" else mx.compile(self._forward)
+
+    def _gpt(self,y,at):
+        import torch
+        ids = torch.from_numpy(np.array(y)).T.long().roll(1,1)
+        ids[:,0] = BOS
+        logits = self.params(ids).transpose(0,1).reshape(-1,1024)
+        return mx.array(logits[torch.from_numpy(np.array(at)).long()].softmax(-1).numpy())
 
     def _forward(self, y, at):
         p, arm = self.params, self.arm
         x = mx.concatenate([mx.full((1, y.shape[1]), BOS, dtype=y.dtype), y[:-1]])
+        if arm=="mix":
+            from nanochat.srn_hybrid import head
+            a,b,A = head(p,x,DEPTH)
+            w = A.reshape(-1,2)[at,:1]
+            return (w*mx.softmax(a.reshape(-1,1024)[at],-1)
+                    +(1-w)*mx.softmax(b.reshape(-1,1024)[at],-1))
         pi, A, path, g, h = encode(p, x, None, DEPTH, arm)
         if "X" in arm:
             return mx.softmax(g.reshape(-1,1024)[at],axis=-1)
@@ -109,10 +124,19 @@ def preflight(tok, engine):
     if tok.get_bos_token_id() != BOS:
         raise ValueError("unexpected BOS")
     p, arm = engine.params, engine.arm
+    def oracle_probs(x):
+        if arm=="mix":
+            from nanochat.srn_hybrid import predict as reference
+            return reference(p,x)
+        if arm=="gpt":
+            import torch
+            ids = torch.from_numpy(np.array(x)).T.long()
+            return mx.array(p(ids).softmax(-1).transpose(0,1).numpy())
+        return predict(p,x,None,DEPTH,arm)
     seq = [BOS] + tok.encode("A river winds through the forest. "*20)[:67]
     y = mx.array(seq[1:65], dtype=mx.int32)[:, None]
     x = mx.array(seq[:64], dtype=mx.int32)[:, None]
-    oracle = np.asarray(predict(p, x, None, DEPTH, arm))[:, 0]
+    oracle = np.asarray(oracle_probs(x))[:, 0]
     np.testing.assert_allclose(oracle.sum(1), 1, atol=2e-5)
     at = mx.arange(WIDTH)
     prob = np.asarray(engine.forward(y, at))
@@ -124,11 +148,18 @@ def preflight(tok, engine):
         if np.max(abs(probe[cut+1:]-prob[cut+1:])) < 1e-5:
             raise ValueError("unresponsive suffix")
     values = engine.score([(seq, 1)])[0]
-    np.testing.assert_allclose(values[:64, 0].mean(), objective(p, x, None, y, DEPTH, arm).item(),
-                               atol=2e-5)
+    if arm=="mix":
+        from nanochat.srn_hybrid import nll
+        expected = nll(p,x,None,y,DEPTH).item()
+    elif arm=="gpt":
+        import torch
+        expected = p(*(torch.from_numpy(np.array(z)).T.long().contiguous() for z in (x,y))).item()
+    else:
+        expected = objective(p,x,None,y,DEPTH,arm).item()
+    np.testing.assert_allclose(values[:64,0].mean(),expected,atol=2e-5)
     for i in range(65, len(seq)):
         context = mx.array([BOS]+seq[i-63:i], dtype=mx.int32)[:, None]
-        oracle = np.vstack([oracle, np.asarray(predict(p, context, None, DEPTH, arm))[-1, 0]])
+        oracle = np.vstack([oracle, np.asarray(oracle_probs(context))[-1, 0]])
     np.testing.assert_allclose(values[:, 0], -np.log(oracle[np.arange(len(values)), seq[1:]]),
                                atol=3e-5)
     np.testing.assert_array_equal(values[:, 1], oracle.argmax(1) == seq[1:])
@@ -152,7 +183,17 @@ def main(data, arm="cmfulrw"):
     run = data / folder
     bundle = verified(data / "nano_bundle.zip", BUNDLE)
     tok = restore(verified(run / "bpe.json", BPE))
-    params = mx.load(str(verified(run / f"{arm}-final.npz", digest)))
+    if arm=="gpt":
+        import torch
+        from nanochat.gpt import GPT, GPTConfig
+        torch.set_num_threads(4)
+        params = GPT(GPTConfig(sequence_len=64,vocab_size=1024,n_layer=2,n_embd=32,
+                               n_head=1,n_kv_head=1,window_pattern="L"),pad_vocab_size_to=1)
+        params.load_state_dict(torch.load(verified(run/"gpt.pt",digest),map_location="cpu",
+                                          weights_only=True),strict=True)
+        params.eval().requires_grad_(False)
+    else:
+        params = mx.load(str(verified(run / f"{arm}-final.npz", digest)))
     engine = Compact(params, arm)
     preflight(tok, engine)
     results = []
