@@ -105,3 +105,21 @@ creation, excluding preflight, disk preparation and validation. Both arms
 ended each trial at batch NLL 5.71650887. Single-run timing varies with
 system load. These measurements preceded the final extraction of common
 kernel and optimizer helpers.
+
+### Full shard after refactoring
+
+Same fresh initialization, 48,397 updates (99,117,056 targets), ClimbMix
+shard 00000 on M3. Times are accumulated training seconds; throughput
+includes compilation and excludes validation and preparation.
+
+| Run | Seconds | Targets/s | Sampled peak RSS MiB | Validation BPB |
+|---|---:|---:|---:|---:|
+| r73bp | 2089.43 | 47.44k | 561.9 | 2.619833407 |
+| r73fast | 1315.36 | 75.35k | 576.1 | 2.619833499 |
+
+The compiled run used 37.0% less training time (1.59× throughput) with
+14.2 MiB more sampled process RSS. The guarded preflight and both best
+and final checkpoint replays passed. Best and final matched within each
+run; the two runs have different weight hashes. The BPB difference of
+9.14e-8 is small on this split; this single pair does not establish
+bitwise equivalence or a speedup on other hardware.
