@@ -12,6 +12,33 @@ from scripts.srn_r79_audit import scores
 from scripts.srn_r77_core import verified, RUNS, Compact, BPE, BUNDLE, restore, preflight, render
 
 
+class Inside(Compact):
+    def _forward(self,y,at):
+        from nanochat.srn_inside import paths
+        x = mx.concatenate([mx.full((1,y.shape[1]),1015,dtype=y.dtype),y[:-1]])
+        joint,z = paths(self.params,x,16)
+        q = joint.reshape(-1,2,2)[at].sum(-2)
+        return (q[...,None]*mx.softmax(z.reshape(-1,2,1024)[at],-1)).sum(-2)
+
+
+def verify_inside(engine):
+    from nanochat.srn_inside import predict, loss
+    y = mx.arange(64,dtype=mx.int32)[:,None]
+    x = mx.concatenate([mx.array([[1015]]),y[:-1]])
+    at = mx.arange(64)
+    ref = predict(engine.params,x)
+    np.testing.assert_allclose(engine.forward(y,at),ref[:,0],atol=2e-6)
+    changed = mx.concatenate([y[:31],y[31:]+1])
+    np.testing.assert_allclose(engine.forward(changed,at)[:32],ref[:32,0],atol=2e-6)
+    seq = [1015]+list(range(68))
+    v = engine.score([(seq,1)])[0][:,0]
+    np.testing.assert_allclose(v[:64].mean(),loss(engine.params,x,None,y,16).item(),atol=3e-5)
+    for i in range(65,69):
+        ctx = mx.array([1015]+seq[i-63:i])[:,None]
+        np.testing.assert_allclose(v[i-1],-mx.log(predict(engine.params,ctx)[-1,0,seq[i]]).item(),atol=3e-5)
+    print("PASS E prediction, objective, suffix, sliding windows",flush=True)
+
+
 def rotate(query,r):
     stem, options = query.rsplit("\nChoices:\n",1)
     lines = options.split("\n")
@@ -60,13 +87,21 @@ def inputs(data,tok):
     return rows,items,full,choices
 
 
-def main(data):
+def main(data,new=False):
     mx.set_cache_limit(32<<20)
     tok = restore(verified(data/"r78mix/bpe.json",BPE))
     rows,items,full,choices = inputs(data,tok)
     results = {}
-    for arm in ("mix","cmfulrwXW","cmfulrwYZ","gpt"):
-        folder,digest = RUNS[arm]
+    for arm in (("fast","E") if new else ("mix","cmfulrwXW","cmfulrwYZ","gpt")):
+        if new:
+            folder,file,digest = {
+                "fast":("r80fast","fast.npz","0efd0684465920557151c3e771e65bd2f6402065a41904f99270f4142f1384b7"),
+                "E":("r80full","E-75-final.npz","bb742dd237b0380b5d10e41a1616c28c7da6ac01ff932cc4575fd9acfa168c4e")
+            }[arm]
+            verified(data/folder/"bpe.json",BPE)
+            p = mx.load(str(verified(data/folder/file,digest)))
+        else:
+            folder,digest = RUNS[arm]
         if arm=="gpt":
             import torch
             from nanochat.gpt import GPT,GPTConfig
@@ -76,14 +111,19 @@ def main(data):
             p.load_state_dict(torch.load(verified(data/folder/"gpt.pt",digest),
                                          map_location="cpu",weights_only=True))
             p.eval().requires_grad_(False)
-        else:
+        elif not new:
             p = mx.load(str(verified(data/folder/f"{arm}-final.npz",digest)))
-        engine = Compact(p,arm)
-        preflight(tok,engine)
+        if arm=="E":
+            engine = Inside(p,arm)
+            verify_inside(engine)
+        else:
+            engine = Compact(p,"mix" if new else arm)
+            preflight(tok,engine)
         s = np.array(scores(engine,rows)).reshape(-1,4,4)
         assert np.isfinite(s).all()
         winners = s.argmin(-1)
-        assert (winners[:,0]==(2 if arm=="mix" else 0)).all()
+        if not new:
+            assert (winners[:,0]==(2 if arm=="mix" else 0)).all()
         original = (winners-np.arange(4))%4
         gold = np.array([item["gold"] for item in items])
         hit = (original==gold[:,None]).mean(-1)
@@ -91,7 +131,7 @@ def main(data):
         confusion = np.zeros((4,4),dtype=int)
         np.add.at(confusion,((gold[:,None]+np.arange(4))%4,winners),1)
         gap = np.diff(np.sort(s,axis=-1)[...,:2],axis=-1)
-        print(arm,"hist",np.bincount(winners.ravel(),minlength=4),
+        print(arm,"identity",int((winners[:,0]==gold).sum()),"hist",np.bincount(winners.ravel(),minlength=4),
               "balanced",hit.mean(),"ties",(gap==0).sum(),"mean_gap",gap.mean(),
               "fixed",np.all(winners==winners[:,:1],axis=1).sum(),
               "tracked",np.all(original==original[:,:1],axis=1).sum(),
@@ -102,13 +142,14 @@ def main(data):
     _,ids = np.unique(stems,return_inverse=True)
     counts = np.bincount(ids)
     for name in list(results)[1:]:
-        delta = results["mix"]-results[name]
+        ref = "fast" if new else "mix"
+        delta = results[ref]-results[name]
         sums = np.bincount(ids,weights=delta)
         rng = np.random.default_rng(80)
         draws = rng.integers(len(counts),size=(2000,len(counts)))
         ci = np.quantile(sums[draws].sum(1)/counts[draws].sum(1),[.025,.975])
-        print("Mix minus",name,delta.mean(),ci,flush=True)
+        print(ref,"minus",name,delta.mean(),ci,flush=True)
 
 
 if __name__=="__main__":
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]),sys.argv[2:]==["new"])

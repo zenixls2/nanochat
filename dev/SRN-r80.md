@@ -29,3 +29,55 @@ internal variant for a full run; report even if worse than Mix. Keep the
 original validation set for comparison and never select on CORE. Additional
 seeds are short-run sensitivity checks, not confidence intervals for full
 training. Preserve all existing checkpoints.
+
+## Results
+
+All training starts from scratch, with ClimbMix shard 0, train-only
+1024 BPE, 32×64 tokens/update and the reused 262,007-byte validation
+slice from shard 6542. The seed-75 internal screen starts at 3.957146 BPB.
+
+| Arm | Parameters | 1,024-step BPB |
+|---|---:|---:|
+| A | 122,304 | 2.581307 |
+| E | 121,804 | 2.570951 |
+| C | 121,984 | 2.590275 |
+| AEC | 122,508 | 2.580224 |
+
+E won the prespecified screen. It retains distinct output projections and
+12/48-position reads, **without** the learned interlayer posterior or
+rank-4 residual. Neither auxiliary mechanism demonstrated an improvement
+over E here. E and the reference both use the fused Metal training loss.
+
+| Full run, 99,117,056 targets | BPB | Training s | Warm targets/s | Sampled RSS MiB |
+|---|---:|---:|---:|---:|
+| R79 Fast Mix | 2.130890 | 416.15 | 238,186 | 513.8 |
+| R80 E | 2.127012 | 425.33 | 233,156 | 503.8 |
+
+Historical local GPT d2 (122,922 parameters) reached 2.207066, original
+R78 Mix 2.133079. The 0.003878 BPB E gain over Fast is small and from one
+run. FP32 reduction order can change training trajectories. Final hashes:
+
+* `fast.npz` `0efd0684465920557151c3e771e65bd2f6402065a41904f99270f4142f1384b7`
+* `E-75-final.npz` `bb742dd237b0380b5d10e41a1616c28c7da6ac01ff932cc4575fd9acfa168c4e`
+
+Additional 1,024-update pairs (GPT / E): 80 2.548117 / 2.655915;
+81 2.542087 / 2.685182; 82 2.540859 / 2.674122. These vary the GPT
+initialization and only E's token embedding and router, independently
+resampling the latter rather than tying its initialization to the lag
+matrix as in seed 75. The models retain different optimizers. These
+measure early sensitivity, not full-run seed uncertainty.
+
+### Rotation audit
+
+For 1,221 questions × four rotations, Mix chose C throughout. XW, YZ,
+GPT, Fast and E chose A throughout. All six scored 25% with zero ties
+and zero consistent text tracking. All options were visible; 707 stems
+were fully visible on every rotation and scored the same. This is a
+diagnostic on one bundled task, not a rerun of all CORE or a measure of
+general reasoning. See `scripts/srn_r80_rotate.py`.
+
+Each job passed the guarded weight checks and its scoped checks, including
+causality, explicit path summation vs fused gradients, checkpoint replay,
+or counterfactual rendering and gold isolation as applicable. We did not
+rule out semantic overlap with pretraining, or test arbitrary unknown
+token futures.
