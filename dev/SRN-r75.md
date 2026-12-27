@@ -76,3 +76,19 @@ token hashes, initial likelihoods, suffix interventions, the normalized
 full-vocabulary oracle, gradients at depth 16, compiled Adam moments,
 joint accumulation, and checkpoint replay. Single M3 and single seed;
 no generalization claims beyond these measurements.
+
+## Full selected run
+
+`r75full` started fresh at 3.98345778 BPB, repeated 2.63968650 at
+1,024 updates and ended at **2.40243080 BPB** after 48,397 updates
+(99,117,056 targets). Training took 671.84 s including compilation,
+excluding preparation and validation; 147,552 targets/s after 64 steps.
+Peak sampled process RSS was 593.0 MiB. Both `em-best.npz` and
+`em-final.npz` passed replay and had SHA-256
+`0d49da1c02262b074669f42adc3c9a9a3bf315a274d5eedb5660eb45c5a8ee87`.
+
+Compared with R74 (2.622904, 579.04 s), the validation gain was 0.22047
+BPB at 16% extra training time. The local d2 GPT remained ahead at
+2.207066. Hidden entropy rank fell from 24.084 to 6.977 as BPB improved;
+22 dimensions covered 99% of variance at the end. Projected rank ended
+at 7.526. The early high rank did not persist.
