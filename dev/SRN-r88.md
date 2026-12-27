@@ -50,3 +50,37 @@ with fresh graph draws. Same edge syntax and hop range throughout.
 Measure signed odds changes and hidden RMS changes at the query boundary.
 An edit changes two destinations while the irrelevant control changes
 one; distances alone cannot establish reasoning.
+
+## Completed runs
+
+48,000 steps, 98,304,000 targets, 809.96 s of training, 121,486 warm
+targets/s, 543 MiB sampled RSS. Final language SHA-256
+`2371bf03ac9a343b579fbecee18a827e006c06208ff90fee0492e14b8e1502ee`.
+ClimbMix reused validation: **2.117552 BPB**, zeroing the interaction
+2.242716, reversing it 2.522640. The trained model depends on this term;
+it did not beat R85 (2.115454) or R81 D3 (2.110040). Single seed.
+
+| Prompt / checkpoint | 4-choice hits /2048 | original+edit /512 | strict /512 | unrestricted hits /2048 |
+|---|---:|---:|---:|---:|
+| R87 / language |494|0|0|0|
+| R87 / NLL |724|18|12|305|
+| R87 / paired |712|17|7|277|
+| new / language |520|0|0|0|
+| new / NLL |729|27|6|238|
+| new / paired |689|20|9|198|
+
+All unrestricted strict scores were zero. Original NLL strict counts by
+hop: 4,5,2,1; paired: 4,1,0,2. On new draws and wording: 2,0,3,1 vs
+3,1,3,2. The small direction reversal does not establish a paired-loss
+advantage. The R87 frozen feasibility bound does not apply after training.
+Picking a random sink from the two candidate sinks would give 50% per
+item; this test alone cannot show composition. R87 one-hop NLL hidden
+edit RMS fell from .0780 to .0130 across rounds, irrelevant .1439 to
+.0254. Differences contract, without a consistent preference for the
+relevant change. No language score was measured after task fitting.
+
+The second guarded job (447.8 MiB sampled RSS) checked the frozen parent
+and BPE hashes, exact prompt disjointness, suffix and batch-order
+interventions, full-probability and paired-loss replay and bitwise reload.
+Pair membership and targets enter only the objective and offline metrics.
+The extra two checkpoints use separate files, never the language path.
