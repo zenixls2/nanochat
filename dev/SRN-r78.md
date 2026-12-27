@@ -73,3 +73,11 @@ scored 0.021878 on 22 tasks / 91,037 items including one exact match
 (LAMBADA) out of 48,706. The five empty-choice adjustments were unchanged.
 This score is an average of baseline-centered task scores, not accuracy.
 One seed, reused validation and no near-duplicate guarantee.
+
+The frozen R59 local GPT d2 scored 0.013676 with the same BPE, crop,
+window, task boundaries and centered metric (17/48,706 exact, all
+operators). Mix won 7, lost 4 and tied 2 of the 13 choice/schema tasks.
+CommonsenseQA alone (Mix 492 vs GPT 239 of 1,221) contributed
+`253/(1221*0.8*22) = 0.01177` to the mean gap of 0.00820. Omitting
+it as a post-hoc sensitivity check reverses the remaining 21-task
+mean gap to -0.00374. No causal explanation for the outlier is established.
