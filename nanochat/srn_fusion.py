@@ -14,12 +14,13 @@ def fuse(v,a,gain,explicit=False):
     return h+gain*pairs,mass
 
 
-def forward(p,x,ds,gain=.125,explicit=False):
+def forward(p,x,ds,gain=.125,explicit=False,mode="both",trace=None):
     state = None
+    evidence = [] if "persistent" in p else None
     for c,t in enumerate(range(0,len(x),16)):
         ids = x[t:t+16]
         hs,short = [],[]
-        for h,diff,slots,tail in layers(p,ids,state,4):
+        for h,diff,slots,tail in layers(p,ids,state,4,evidence=evidence,mode=mode,trace=trace):
             hs.append(h)
             short.append(h+diff)
         state = commit(state,slots,tail,ds[c])
@@ -32,10 +33,10 @@ def forward(p,x,ds,gain=.125,explicit=False):
         yield t,mass,logits,u
 
 
-def loss(p,x,ds,y,depth,gain=.125):
+def loss(p,x,ds,y,depth,gain=.125,mode="both"):
     assert depth==4
     total = 0.
-    for t,r,z,_ in forward(p,x,ds,gain):
+    for t,r,z,_ in forward(p,x,ds,gain,mode=mode):
         ll = _observed(z,y[t:t+16].T)[0]
         b = ll.max(-1,keepdims=True)
         total -= (mx.log((r*mx.exp(ll-b)).sum(-1))+b[...,0]).sum()

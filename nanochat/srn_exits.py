@@ -14,7 +14,7 @@ def begin(p,x,state):
     return h,lag,old,prev,e[:,-1:]
 
 
-def layers(p,x,state,depth):
+def layers(p,x,state,depth,*,evidence=None,mode="both",trace=None):
     h,lag,old,prev,tail = begin(p,x,state)
     slots = []
     for i in range(depth+1):
@@ -27,10 +27,28 @@ def layers(p,x,state,depth):
         if prev is not None:
             near = prev[i]+mx.sigmoid(p["blend"][min(i,1)])*(prev[-1]-prev[i])
             kv = mx.concatenate(([old] if old is not None else [])+[near,here],1)
-        att = reads(qkv[...,:8],kv,lag,p["position"+s],p["short"] if i else None)@p["read"+s]
+        q = qkv[...,:8]
+        if evidence is not None and i==1:
+            evidence.append(here)
+            anchor = mx.concatenate(evidence,1) if len(evidence)>1 else here
+        if evidence is not None and i>1 and mode!="off":
+            if mode=="reference":
+                dynamic,fixed = [reads(q,k,lag,p["position2"],p["short"]) for k in (kv,anchor)]
+            else:
+                both = reads(mx.concatenate([q,q],0),mx.concatenate([kv,anchor],0),
+                             lag,p["position2"],p["short"])
+                dynamic,fixed = mx.split(both,2,0)
+            att = (dynamic+mx.sigmoid(p["persistent"])*(fixed-dynamic))@p["read2"]
+        else:
+            att = reads(q,kv,lag,p["position"+s],p["short"] if i else None)@p["read"+s]
         if i:
             att,short = mx.split(att,2,1)
-        h = update(p,s,h,z,att,i)
+        after = update(p,s,h,z,att,i)
+        if evidence is not None and i>1 and mode!="undamped":
+            after = h+mx.sigmoid(p["damping"])*(after-h)
+        if trace is not None and i:
+            trace.append((h,after,q,kv,anchor if evidence is not None else None,lag))
+        h = after
         if i:
             yield h,short-att,slots,tail
 
