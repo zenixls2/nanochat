@@ -65,3 +65,14 @@ across depths are used for the update. The predetermined seed yields
 217/986/39344/7850 batches, so the cost includes more average rounds than
 R81. Checkpoints are evaluated at all D1–5, with D5 out of training range.
 At the start of the ramp D3/D4 were 2.197205/2.240743 BPB.
+
+Full run: 99,117,056 targets in 612.68 training seconds, 161,782 warm
+tok/s, 537.5 MiB sampled RSS. `r82late/late.npz` SHA-256
+`898e3f0587e8f7a54c4197b136b410f4486c5ff7fab0a8fd2683505272f7de7d`.
+Reload parity passed. D1–5: 2.246783 / 2.130480 / 2.115490 / 2.116443 /
+2.124187 BPB. D4−D3 fell from R81's 0.048293 to 0.000953 (98.0%
+smaller), but D3 is 0.005450 worse and D5 still degrades. Prefer the
+preserved R81 checkpoint for fixed D3 and R82 for variable depth.
+Elapsed training time fell 18.5% vs R81; the full comparison changes
+the schedule too. One run on reused validation, no statistical or
+reasoning claim.
