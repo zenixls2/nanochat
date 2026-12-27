@@ -9,12 +9,13 @@ import mlx.core as mx
 import numpy as np
 import torch
 from nanochat.srn_backprop import packed_inputs, adam_update, schedule, loss
-from nanochat.srn_repr import ReprAdam, encode, objective, predict, SELECTED, next_token
+from nanochat.srn_repr import ReprAdam, encode, objective, predict, SELECTED, COMPACT, next_token
 from scripts.srn_backprop_train import make, prepare, digest, compare
 from scripts.srn_refresh import rank
 
 
 ARMS = ("base","small","e","eq","eqf","eqfm","eqfma","em","efm","eqfmaj")
+SCREEN76 = ("em","cm","cmf","cmfu","cmful","cmfulw")
 
 
 def check(arm,fused):
@@ -37,9 +38,9 @@ def check(arm,fused):
         compare(probs.sum(-1),mx.ones(x.shape),2e-5,0)
         compare(predict(p,xx,ff,d,arm)[:18],probs[:18],2e-6,1e-5)
         oracle = -mx.log(mx.take_along_axis(probs,t[...,None],axis=-1)).mean()
-        if d==16 and arm==SELECTED:
+        if d==16 and arm in (SELECTED,COMPACT):
             for length in (0,8,20):
-                compare(next_token(p,y[0,:length].tolist()),probs[length,0],1e-6,1e-5)
+                compare(next_token(p,y[0,:length].tolist(),arm),probs[length,0],1e-6,1e-5)
         nll,g = opt.grad(p,x,f,t,d)
         compare(oracle,nll,2e-5,0)
         if d==16:
@@ -58,6 +59,30 @@ def check(arm,fused):
         for k in a.m:
             compare(a.m[k],b.m[k],1e-7,2e-3)
     print("PASS",arm,"causal, mass, step zero, full-vocab likelihood and gradients",flush=True)
+
+
+def shifted(y):
+    ids = np.ascontiguousarray(y.numpy().T,dtype=np.int32)
+    x = np.empty_like(ids)
+    x[0],x[1:] = 1015,ids[:-1]
+    return mx.array(x),mx.zeros((1,)),mx.array(ids)
+
+
+def context_test(p,arm,val):
+    # Predict the last 32 tokens with a 64-token distant prefix swapped
+    # between examples. The intervening 32 inputs and all targets are fixed.
+    seq = val.reshape(-1,128)
+    def bits(y):
+        def block(stop):
+            return objective(p,*shifted(y[:,:stop]),16,arm)*stop/math.log(2)
+        return (block(128)-block(96))/32
+    rows = []
+    for y in seq.split(10):
+        changed = y.clone()
+        changed[:,:64] = y[:,:64].roll(1,0)
+        rows.append((bits(changed)-bits(y)).item())
+    print("remote_delta_bits_per_token",arm,float(np.mean(rows)),
+          "batch_se",float(np.std(rows,ddof=1)/math.sqrt(len(rows))),flush=True)
 
 
 def score(p,arm,m,val):
@@ -100,7 +125,7 @@ def train(cache,val,out,arm,n,fused):
             y = torch.from_numpy(np.fromfile(reader,dtype="<u2",count=2048).astype("int64")).view(32,64)
             assert y.max()<1015
             t = time.monotonic()
-            batch = packed_inputs(m,y)
+            batch = shifted(y) if arm.startswith("c") else packed_inputs(m,y)
             if "j" in arm:
                 microstep(opt,batch,d,i)
             else:
@@ -113,7 +138,7 @@ def train(cache,val,out,arm,n,fused):
                 assert math.isfinite(bpb)
                 vec = encode(opt.params,*packed_inputs(m,val[:32])[:2],16,arm)[-1]
                 er = rank(torch.tensor(np.array(vec))) if vec is not None else None
-                if arm==SELECTED:
+                if arm==SELECTED or arm.startswith("c"):
                     h = encode(opt.params,*packed_inputs(m,val[:32])[:2],16,arm,hidden=True)[-1]
                     print("hidden rank",i,rank(torch.tensor(np.array(h))),flush=True)
                 stats = dict(arm=arm,step=i,bpb=bpb,params=count,projected_rank=er,
@@ -131,22 +156,40 @@ def train(cache,val,out,arm,n,fused):
         saved = mx.load(str(path))
         assert saved.keys()==opt.params.keys()
         assert abs(score(saved,arm,m,val)-target)<1e-6
-        if arm==SELECTED:
+        if arm in (SELECTED,COMPACT):
             x,f,_ = packed_inputs(m,val[:1])
-            compare(next_token(saved,val[0,:63].tolist()),predict(saved,x,f,16,arm)[-1,0],1e-6,1e-5)
+            compare(next_token(saved,val[0,:63].tolist(),arm),predict(saved,x,f,16,arm)[-1,0],1e-6,1e-5)
         print("PASS replay",arm,suffix,digest(path),flush=True)
+    if out.name.startswith("r76"):
+        context_test(opt.params,arm,val)
+    if out.name=="r76full":
+        from scripts.srn_r76_rank import _metrics
+        x,f,_ = shifted(val[:32])
+        for raw in (True,False):
+            z = encode(opt.params,x,f,16,arm,hidden=raw)[-1]
+            print("R76", "hidden" if raw else "projected",
+                  _metrics(torch.tensor(np.array(z)).transpose(0,1),torch.tensor(np.array(x)).T.long()),flush=True)
 
 
 def main(data,out):
     torch.set_num_threads(4)
     mx.set_cache_limit(64<<20)
     arms,n,fused = ARMS,1024,True
-    assert out.name in ("r75screen","r75check","r75full")
+    assert out.name in ("r75screen","r75check","r75full","r76screen","r76audit","r76full")
+    if out.name=="r76full":
+        arms,n = (COMPACT,),48397
+    if out.name=="r76audit":
+        arms = ("cmr","cmrw","cmfr","cmfur","cmfurw","cmfulrw")
+    if out.name=="r76screen":
+        arms = SCREEN76
     if out.name=="r75full":
         arms,n = (SELECTED,),48397
     assert mx.metal.is_available() and mx.default_device().type==mx.gpu
     m = make(False)
     data32 = packed_inputs(m,torch.randint(1015,(32,64),generator=torch.Generator().manual_seed(75)))
+    reduced = shifted(torch.from_numpy(np.array(data32[2]).T.copy()))
+    for j in (0,2):
+        compare(data32[j],reduced[j],0,0)
     a,b = ReprAdam(m,"eqfma",False),ReprAdam(m,"eqfma",True)
     for i,d in enumerate((0,7,16,7),1):
         assert abs(a.step(data32,d,i)-b.step(data32,d,i))<2e-5
@@ -155,6 +198,17 @@ def main(data,out):
     print("PASS compiled Metal VJP production shape",flush=True)
     for arm in arms:
         check(arm,fused)
+        if arm.startswith("c") or (out.name.startswith("r76") and arm==SELECTED):
+            test = ReprAdam(m,arm).params
+            test["out"] = mx.eye(32)
+            long = torch.randint(1015,(2,128),generator=torch.Generator().manual_seed(76))
+            x,f,y = shifted(long)
+            u = predict(test,x,f,16,arm)
+            if arm==COMPACT:
+                compare(next_token(test,long[0,:127].tolist(),arm),u[-1,0],2e-6,1e-5)
+            compare(u[:97],predict(test,x[:97],f,16,arm),3e-6,1e-5)
+            compare(-mx.log(mx.take_along_axis(u,y[...,None],axis=-1)).mean(),
+                    objective(test,x,f,y,16,arm),3e-5,0)
     if out.name=="r75check":
         return
     out.mkdir(exist_ok=False)
@@ -162,6 +216,10 @@ def main(data,out):
     assert digest(cache)=="46c671ffff67150ffd3b72324bc4ad1c578c78beb610ac5d06a0a4579ce0cf8d"
     assert digest(out/"bpe.json")=="00e572305f4db24ffbda6362563829b522dc7db7d40b54eba7dab8d2aabc71c0"
     assert val.numel()==103680 and int(lens[val].sum())==262007 and bos==1015
+    if out.name=="r76audit":
+        from scripts.srn_r76_rank import audit
+        audit(data,val)
+        context_test(mx.load(str(data/"r75full/em-final.npz")),SELECTED,val)
     if out.name=="r75screen":
         reference = out/"unfused"
         reference.mkdir()

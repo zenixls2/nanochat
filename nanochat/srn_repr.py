@@ -5,6 +5,7 @@ import mlx.core as mx
 from .srn_backprop import init, weights, read_kernels, transport, CompiledAdam
 
 SELECTED = "em"  # embedding + dual memory; training uses Adam, not EM.
+COMPACT = "cmfulrw"
 
 
 def rms(h):
@@ -31,25 +32,55 @@ def initialize(net,arm):
         p.update(memory=matrix(32,48),read=matrix(32,32,.4),position=mx.zeros((16,)))
     if "a" in arm:
         p["stop"] = matrix(32,1,.1)
+    if arm.startswith("c"):
+        p.pop("out")
+        if "f" in arm:
+            p.update(glu=matrix(32,96),down=matrix(48,32,.4))
+        if "w" in arm:
+            p["position"] = mx.zeros((48,))
+        if "u" in arm:
+            for name in ("memory","read","position","glu","down"):
+                if name in p:
+                    p[name+"2"] = mx.array(p[name])
+        if "l" in arm:
+            p["lag"] = matrix(32,32,.3)
+        p["out"] = mx.zeros((32,32))
     return p
 
 
-def retrieve(p,e,h):
+def retrieve(p,e,h,suffix=""):
     # Each position reads the last 16 shifted inputs and a positive-feature
     # associative memory of earlier inputs. No cross-example state.
-    z = rms(e)@p["memory"]
-    q = (rms(h.mean(-2))@p["memory"][:,:8]).transpose(1,0,2)
+    W = p["memory"+suffix]
+    pos = p["position"+suffix]
+    z = rms(e)@W
+    q = (rms(h.mean(-2))@W[:,:8]).transpose(1,0,2)
     k,v = z[...,8:16].transpose(1,0,2),z[...,16:].transpose(1,0,2)
     t = mx.arange(len(e))
     lag = t[:,None]-t[None,:]
     logits = (q@k.transpose(0,2,1))/math.sqrt(8)
-    logits = logits+p["position"][mx.clip(lag,0,15)]
-    mask = (lag>=0)&(lag<16)
+    logits = logits+pos[mx.clip(lag,0,len(pos)-1)]
+    mask = (lag>=0)&(lag<len(pos))
     local = mx.softmax(mx.where(mask,logits,-float("inf")),axis=-1)@v
     # Normalized kernel attention; same result as prefix sums of phi(k) v^T.
-    old = (mx.sigmoid(q)@mx.sigmoid(k).transpose(0,2,1))*(lag>=16)
+    old = (mx.sigmoid(q)@mx.sigmoid(k).transpose(0,2,1))*(lag>=len(pos))
     persistent = (old@v)/(old.sum(-1,keepdims=True)+1e-6)
-    return ((local+persistent)@p["read"]).transpose(1,0,2)
+    return ((local+persistent)@p["read"+suffix]).transpose(1,0,2)
+
+
+def compact(p,e,kernels,arm):
+    h = e
+    if "lag" in p:
+        h = h+mx.concatenate([e[:1],e[:-1]])@p["lag"]
+    for i,P in enumerate(kernels):
+        suffix = "2" if i and "memory2" in p else ""
+        read = retrieve(p,h,h[...,None,:],suffix)
+        base = h+rms(h) if "r" in arm else h
+        h = base+read+P.mean(-2)@p["site"]
+        if "glu" in p:
+            z = rms(h)@p["glu"+suffix]
+            h = h+((z[...,:48]*mx.sigmoid(z[...,:48])*z[...,48:])@p["down"+suffix])
+    return h
 
 
 def encode(p,x,f,d,arm,*,hidden=False):
@@ -61,6 +92,10 @@ def encode(p,x,f,d,arm,*,hidden=False):
     if arm in ("base","small"):
         return w["pi"],A,kernels,gate,None
     e = p["E"][x]
+    if arm.startswith("c"):
+        h = compact(p,e,kernels,arm)
+        vec = rms(h)@p["out"]
+        return w["pi"],A,kernels,gate+vec@p["E"].T,h if hidden else vec
     h = e[...,None,:]+p["site"]
     for i,kernel in enumerate(kernels):
         r = rms(h)
@@ -157,9 +192,11 @@ class ReprAdam(CompiledAdam):
         self.grad = mx.value_and_grad(lambda p,x,f,y,d: objective(p,x,f,y,d,arm,fused))
 
 
-def next_token(params,prefix):
-    """Selected R75 checkpoint; 0..63 observed ordinary BPE IDs after BOS."""
-    if len(prefix)>63 or any(not 0<=i<1015 for i in prefix):
-        raise ValueError("expected up to 63 ordinary ClimbMix BPE tokens")
+def next_token(params,prefix,arm=SELECTED):
+    """Selected R75/R76 checkpoint; R76 beyond 63 tokens is extrapolation."""
+    if arm not in (SELECTED,COMPACT) or len(prefix)>(127 if arm==COMPACT else 63) or any(not 0<=i<1015 for i in prefix):
+        raise ValueError("invalid arm, context length or BPE input")
+    if ("lag" in params)!=(arm==COMPACT):
+        raise ValueError("checkpoint and arm disagree")
     x = mx.array([1015,*prefix],dtype=mx.int32)[:,None]
-    return predict(params,x,None,16,SELECTED)[-1,0]
+    return predict(params,x,None,16,arm)[-1,0]
