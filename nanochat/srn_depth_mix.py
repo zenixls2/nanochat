@@ -29,7 +29,7 @@ def objective(scores):
     return (q*(mx.log(q)-scores)).sum(0)
 
 
-def forward(p,x,ds):
+def forward(p,x,ds,*,trajectory=False):
     state = None
     for c,t in enumerate(range(0,len(x),16)):
         ids = x[t:t+16]
@@ -45,7 +45,7 @@ def forward(p,x,ds):
         a = norm(h+mx.stack(diffs))@p["out"]
         b = u@p["other"]
         z = mx.stack([a,b],-2)@p["E"].T+p["gate"][ids.T%16][...,None,:]
-        yield t,pi,r,z
+        yield (t,pi,r,z,u) if trajectory else (t,pi,r,z)
 
 
 def loss(p,x,ds,y,depth):
