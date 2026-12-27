@@ -51,3 +51,13 @@ Do not call its default clock mixture for fixed-depth scores; use
 match R73. Compare terminal BPB at the same target count. R59 EM used
 running sufficient statistics while R72-W used a damped batch surrogate,
 so the two EM results alone cannot isolate the effect of the vector loop.
+
+## R59 BP result
+
+Guarded split, gradient, causal, EM-switch and replay checks passed.
+At 99,117,056 targets, best and final coincide at 2.62007748 BPB vs
+2.770771 for R59 EM. Update time 461.76 s (4.53× the update throughput
+of R73, excluding validation and preparation); sampled peak RSS 545.2 MiB.
+Remote permutation Δ +.00066911 bits/token, TV .0378299. The R73 advantage
+is .00024408 BPB on this single seed. This does not establish statistical
+equivalence, a decoding speedup or a general result about dynamic attention.
