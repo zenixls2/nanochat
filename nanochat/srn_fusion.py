@@ -1,5 +1,6 @@
 """R88 conditional state fusion. Time-major inputs, batch-major reads."""
 import mlx.core as mx
+from .srn_exits import radius
 from .srn_depth_mix import DepthAdam,prior,transport,layers,norm,commit,_observed
 
 
@@ -16,7 +17,10 @@ def fuse(v,a,gain,explicit=False):
 
 def forward(p,x,ds,gain=.125,explicit=False,mode="both",trace=None):
     state = None
-    evidence = [] if "persistent" in p else None
+    radial = "radius_qk" in p
+    if radial:
+        mode = "fixed"
+    evidence = [] if radial or "persistent" in p else None
     for c,t in enumerate(range(0,len(x),16)):
         ids = x[t:t+16]
         hs,short = [],[]
@@ -27,6 +31,8 @@ def forward(p,x,ds,gain=.125,explicit=False,mode="both",trace=None):
         u = norm(mx.stack(hs))
         a = prior(p,u[0])[...,None]*transport(p,u)
         v = mx.stack([norm(mx.stack(short)),u],-2)
+        if radial:
+            v = v+radius(mx.stack([mx.stack(short),mx.stack(hs)],-2))*p["radius_out"]
         f,mass = fuse(v,a,gain,explicit)
         reps = mx.stack([f[...,0,:]@p["out"],f[...,1,:]@p["other"]],-2)
         logits = reps@p["E"].T+p["gate"][ids.T%16][...,None,:]

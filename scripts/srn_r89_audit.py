@@ -7,6 +7,7 @@ from scripts.srn_r89 import verify,forward,predict,compare
 from scripts.srn_r87 import digest,restore,graphs
 from nanochat.srn_lastkv_fast import norm,reads,update
 from nanochat.srn_paths import transport
+from nanochat.srn_exits import radius
 
 
 def local(p,last,h,kv,anchor,lag,i):
@@ -15,10 +16,14 @@ def local(p,last,h,kv,anchor,lag,i):
     h = mx.concatenate([mx.broadcast_to(h[:,:-1],(len(last),15,32)),last],1)
     z = norm(h)
     qkv = z@p["memory2"]
+    if "radius_qk" in p:
+        qkv = mx.concatenate([qkv[...,:16]+radius(h)*p["radius_qk"],qkv[...,16:]],-1)
     q = qkv[...,:8]
     history = mx.broadcast_to(kv[:,:-16],(len(h),kv.shape[1]-16,40))
     dynamic = mx.concatenate([history,qkv[...,8:]],1)
-    if i>1 and anchor is not None:
+    if i>1 and "radius_qk" in p:
+        a = reads(q,mx.broadcast_to(anchor,dynamic.shape),lag,p["position2"],p["short"])
+    elif i>1 and anchor is not None:
         both = reads(mx.concatenate([q,q],0),
                      mx.concatenate([dynamic,mx.broadcast_to(anchor,dynamic.shape)],0),
                      lag,p["position2"],p["short"])

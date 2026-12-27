@@ -14,6 +14,10 @@ def begin(p,x,state):
     return h,lag,old,prev,e[:,-1:]
 
 
+def radius(h):
+    return mx.tanh(.125*mx.log(mx.mean(h*h,-1,keepdims=True)+1e-5))
+
+
 def layers(p,x,state,depth,*,evidence=None,mode="both",trace=None):
     h,lag,old,prev,tail = begin(p,x,state)
     slots = []
@@ -21,6 +25,8 @@ def layers(p,x,state,depth,*,evidence=None,mode="both",trace=None):
         s = "2" if i else ""
         z = norm(h)
         qkv = z@p["memory"+s]
+        if i and "radius_qk" in p:
+            qkv = mx.concatenate([qkv[...,:16]+radius(h)*p["radius_qk"],qkv[...,16:]],-1)
         here = qkv[...,8:]
         slots.append(here)
         kv = here
