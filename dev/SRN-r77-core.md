@@ -34,3 +34,12 @@ exact completions (16 operators, one LAMBADA). Five MC boundaries
 were adjusted: one ARC Easy and four PIQA. A score of zero corresponds
 to the average centered baseline. This evaluation does not measure
 the official nanochat training recipe.
+
+YZ scored 0.014502 on the same 22 tasks. Across the 13 choice/schema
+tasks it improved nine counts and tied four. WinoGrande (597 to
+641 of 1,267) alone contributed 0.00316 to the 0.00618 aggregate
+gap. Exact completions fell to 11/48,706 (six operators, four CS
+algorithms, one LAMBADA). Both scored 2,448/10,000 on language
+identification, contributing 0.00769 to each mean. Results are near
+baseline, single-seed and unpaired at item level. Changes to FFN width,
+memory scales and latent filtering are confounded.
