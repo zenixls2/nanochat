@@ -38,12 +38,12 @@ def decode(p,k,v,t):
 
 
 def block(p,ids,history,t,arm,trace=None):
-    assert arm in ("entry","exit","recover","plain","product")
+    assert arm in ("entry","exit","recover","plain","product","product_exit")
     active = arm!="plain"
     h = p["E"][ids]
     if active:
         b = mx.softmax(norm(h)@p["init_b"],-1)
-        if arm=="product":
+        if arm in ("product","product_exit"):
             m = moments(b)
             b = joint(mx.concatenate([m[...,:2],m[...,0:1]*m[...,1:2]],-1))
     n = ids.shape[1]
@@ -68,14 +68,14 @@ def block(p,ids,history,t,arm,trace=None):
             T = mx.softmax(z.reshape(*ids.shape,4,4)+p["bias_b"],-1)
             b = (b[...,None,:]@T)[...,0,:]
             new = moments(b)
-            if arm=="product":
+            if arm in ("product","product_exit"):
                 new = mx.concatenate([new[...,:2],new[...,0:1]*new[...,1:2]],-1)
                 b = joint(new)
             a = a+(new-m)@p["feedback"]
             if trace is not None:
                 trace.append((i,T,b))
         h = a+ffn(p,a,s)
-    if arm=="exit":
+    if arm in ("exit","product_exit"):
         kv = (norm(h)*p["gain2"]+moments(b)@p["lift"])@p["memory2"][:,32:]
         k,v = mx.split(kv,2,-1)
         k,v = rotate(split(k),t),split(v)

@@ -12,7 +12,7 @@ ARMS = ("plain","entry","exit","recover","product")
 
 
 def model(arm):
-    assert arm in ARMS
+    assert arm in ARMS or arm=="product_exit"
     net = transformer("lt")
     if arm!="plain":
         rng = np.random.default_rng(97)
@@ -60,6 +60,9 @@ def check(arm):
             compare(T.sum(-1),mx.ones_like(b),2e-6,0)
             compare(b.sum(-1),mx.ones_like(b[...,0]),3e-6,0)
             compare(joint(moments(b)),b,2e-6,0)
+            if arm.startswith("product"):
+                m = moments(b)
+                compare(m[...,2],m[...,0]*m[...,1],2e-6,0)
             assert b.min().item()>=-1e-6
     assert error<1e-5 and (arm!="recover" or t==64)
     if arm in ("entry","exit","recover"):
