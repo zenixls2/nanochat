@@ -63,3 +63,27 @@ Also apply parallel-prefix attention to **frozen R95 weights**. The first
 Later changes include both altered stem and first-refinement history.
 This intervention isolates the immediate effect of changing history;
 retraining can compensate and needs a separate comparison.
+
+## Complete runs
+
+All started at 3.9571462 BPB and used 48,000 × 2,048 targets. Training
+intervals exclude scoring and preparation. Same initial BPB does not mean
+all internal tensors match. One seed each, clocks not controlled.
+
+|Model|Seconds|k tokens/s|Sampled RSS MiB|BPB|Delta vs R95, 95% paired interval|
+|---|---:|---:|---:|---:|---|
+|R95|651.19|151.0|559.4|2.1083395|reference|
+|Prefix|528.50|186.0|528.2|2.1127469|+.004407 [−.000476, .009615]|
+|Looped Transformer|538.00|182.7|513.4|2.1012756|−.007064 [−.012861, −.001451]|
+|Thin|436.78|225.1|523.1|2.1367731|+.028434 [.023688, .032894]|
+
+The Transformer improved 29/45 blocks vs R95. Prefix minus Transformer
+was +.011471 [.006295,.016987]; thin minus prefix +.024026 [.019225,.028755].
+With R95 frozen, switching history added .000348 [.000090,.000599] BPB;
+position deltas were approximately 0, +.000050, −.000013, +.001354.
+The effect concentrates at the end, without a monotone trend. The larger
+independently retrained gap is not attributable solely to history retrieval.
+This 64-token comparison measures language likelihood, not reasoning accuracy.
+All checks and SHA-pinned replay passed. The first attempt stopped before
+scoring at step 64 due to a legacy assertion on the removed turn parameter;
+the fresh runs assert its absence.
