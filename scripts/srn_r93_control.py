@@ -125,7 +125,7 @@ def check_stream(factory):
     print("PASS R93 stream, Adam state, next input and depth RNG replay",flush=True)
 
 
-def train(data,out,factory=control,precheck=check,steps=48000):
+def train(data,out,factory=control,precheck=check,steps=48000,score=evaluate):
     torch.set_num_threads(4)
     mx.set_cache_limit(48<<20)
     assert mx.default_device().type==mx.gpu
@@ -154,7 +154,7 @@ def train(data,out,factory=control,precheck=check,steps=48000):
         np.save(valid,val.numpy())
         vsha = digest(valid)
         net = factory()
-        initial = evaluate(net.params,val,3,16)[0]
+        initial = score(net.params,val,3,16)[0]
         assert abs(initial-3.9571462)<3e-6
         print("initial",initial,"params",sum(a.size for a in net.params.values()),flush=True)
         first,elapsed = 0,0.
@@ -174,7 +174,10 @@ def train(data,out,factory=control,precheck=check,steps=48000):
             assert math.isfinite(pending.pop().item())
             delta = time.monotonic()-start
             elapsed += delta
-            assert mx.abs(net.params["turn"]).max().item()==0.
+            if score is evaluate:
+                assert mx.abs(net.params["turn"]).max().item()==0.
+            else:
+                assert "turn" not in net.params
             mem = telemetry()
             print(i,"interval tok/s",round((i-last)*2048/delta),"seconds",elapsed,
                   "MiB rss live cache peak",mem,flush=True)
@@ -183,7 +186,7 @@ def train(data,out,factory=control,precheck=check,steps=48000):
                 mx.savez(str(path),**net.params)
                 p = mx.load(str(path))
                 assert p.keys()==net.params.keys() and all(mx.array_equal(p[k],net.params[k]).item() for k in p)
-                print(i,"BPB",evaluate(p,val,3,16)[0],"replay",digest(path),flush=True)
+                print(i,"BPB",score(p,val,3,16)[0],"replay",digest(path),flush=True)
                 del p
             # Replace this process, not the watchdog or its child PID. At a
             # block boundary no sampled depths or queued gradients are lost.
