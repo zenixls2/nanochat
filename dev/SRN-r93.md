@@ -8,6 +8,23 @@ against the ordinary forward path. Log interval time excluding validation,
 resident memory, MLX live and cached memory. These observations cannot
 establish the cause of a previous run's slowdown.
 
+### Bounded worker lifetime
+
+The original control reached 1350 MiB RSS by update 28672, while MLX
+reported 2.18 MiB live, 48 MiB cached and 154.6 MiB peak. These counters
+do not identify the owner of the growth. Read 128 consecutive minibatches
+at a time and compare every token and random depth against the old stream.
+At most every 8192 updates (earlier at sampled RSS >=950 MiB), drain the
+queue, atomically save parameters, both Adam moments, step, elapsed training
+time and generator state. Replace the worker image in the same PID under
+the original guard. Recheck code pins and cache hashes on entry. Validation
+is loaded separately; the training reader seeks directly to step * 4096.
+The elapsed training clock includes recompilation but excludes process
+replacement, integrity checks, checkpoint I/O and validation. The 950 MiB
+trigger is sampled every 1024 updates; only the external watchdog enforces
+the 1536 MiB budget. The small regression run forces replacement at 512
+and compares the 1024-step result with the original run.
+
 For the innovation arm decompose the gated write w at memory m:
 
     b = m (mᵀ w)/(mᵀ m+ε)
