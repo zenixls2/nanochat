@@ -7,7 +7,7 @@ import mlx.core as mx
 # distributions have disjoint local/remote supports within each window.
 _ROW = """
     uint row = threadgroup_position_in_grid.x, lane = thread_position_in_threadgroup.x;
-    int end = N - 16 + int(row % 16);
+    int end = N - T + int(row % T);
     uint base = row*N;
 """
 
@@ -36,7 +36,7 @@ def kernels():
                 uint col = lane+32*j;
                 if (col<N) {
                     int lag = end-int(col);
-                    w[base+(row/16+a)*16*N+col] = lag>=length ?
+                    w[base+(row/T+a)*T*N+col] = lag>=length ?
                         remote[base+col]*r : (j ? e1 : e0)*z;
                 }
             }
@@ -47,7 +47,7 @@ def kernels():
         float dx[2]={0,0}, dy[2]={0,0};
         for (uint a=0;a<2;a++) {
             int length = a ? 12 : 48;
-            uint start = base+(row/16+a)*16*N;
+            uint start = base+(row/T+a)*T*N;
             float local_sum=0, remote_sum=0;
             for (int j=0;j<2;j++) {
                 uint col=lane+32*j;
@@ -83,17 +83,17 @@ def kernels():
 @mx.custom_function
 def weights(dot,remote,bias):
     b,t,n = dot.shape
-    assert t==16 and n in (16,32,48,64) and bias.shape==(60,)
+    assert (t==16 or t==n==64) and n in (16,32,48,64) and bias.shape==(60,)
     assert dot.dtype==remote.dtype==bias.dtype==mx.float32
-    return tuple(kernels()[0](inputs=[dot,remote,bias],template=[("N",n)],
-        grid=(32*b*t,1,1),threadgroup=(32,1,1),output_shapes=[(b,32,n),(b,t,2)],
+    return tuple(kernels()[0](inputs=[dot,remote,bias],template=[("N",n),("T",t)],
+        grid=(32*b*t,1,1),threadgroup=(32,1,1),output_shapes=[(b,2*t,n),(b,t,2)],
         output_dtypes=[mx.float32]*2))
 
 
 @weights.vjp
 def weights_backward(inputs,grads,outputs):
     b,t,n = inputs[0].shape
-    dd,dr,db = kernels()[1](inputs=[*outputs,grads[0]],template=[("N",n)],
+    dd,dr,db = kernels()[1](inputs=[*outputs,grads[0]],template=[("N",n),("T",t)],
         grid=(32*b*t,1,1),threadgroup=(32,1,1),
         output_shapes=[(b,t,n),(b,t,n),(b*t,60)],output_dtypes=[mx.float32]*3)
     return dd,dr,db.sum(0)
@@ -101,7 +101,7 @@ def weights_backward(inputs,grads,outputs):
 
 def reads(q,kv,lag,pos,short):
     k,v = kv[...,:8],kv[...,8:]
-    assert lag.shape==(16,k.shape[1]) and pos.shape==(48,) and short.shape==(12,)
+    assert lag.shape==(q.shape[1],k.shape[1]) and pos.shape==(48,) and short.shape==(12,)
     dot = (q@k.transpose(0,2,1))*(8**-.5)
     remote = mx.sigmoid(q)@mx.sigmoid(k).transpose(0,2,1)
     return weights(dot,remote,mx.concatenate([pos,short]))[0]@v

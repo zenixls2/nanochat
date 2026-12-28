@@ -67,16 +67,20 @@ def verify(mode=True):
     print("PASS R94 causal, normalization, target replay, dual-window VJP, full gradient",flush=True)
 
 
-def bench(data,mode,combined=False):
+def bench(data,mode,combined=False,custom=None):
     torch.set_num_threads(4)
     mx.set_cache_limit(48<<20)
     assert mx.default_device().type==mx.gpu
-    verify(mode)
+    if custom:
+        custom[0]()
+    else:
+        verify(mode)
     cache = data/"r93control/train.u16"
     assert digest(cache)=="46c671ffff67150ffd3b72324bc4ad1c578c78beb610ac5d06a0a4579ce0cf8d"
-    nets = [control() if mode is True or combined else build(),build(mode)]
-    print("comparison","base" if mode is True or combined else "attention",
-          "attention" if mode is True else "attention+glu",flush=True)
+    nets = custom[1]() if custom else [control() if mode is True or combined else build(),build(mode)]
+    print("comparison",("R94","wave") if custom else
+          ("base" if mode is True or combined else "attention",
+           "attention" if mode is True else "attention+glu"),flush=True)
     for k,v in nets[0].params.items():
         assert mx.array_equal(v,nets[1].params[k]).item()
     steps = [net.build(4) for net in nets]
