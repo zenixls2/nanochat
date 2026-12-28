@@ -25,6 +25,18 @@ def rotate(h,a):
     return mx.concatenate([c*x-s*y,s*x+c*y],-1)
 
 
+def write_memory(p,ell,features):
+    width = ell.shape[-1]
+    vb = (features@p["write"])*(features.shape[-1]**-.5)
+    v,b = mx.split(vb,2,-1)
+    w = mx.sigmoid(b)*v
+    if "novelty" in p:
+        parallel = ell*((ell*w).sum(-1,keepdims=True)/((ell*ell).sum(-1,keepdims=True)+1e-5))
+        gains = 2*mx.sigmoid((features@p["novelty"])*((64+width)**-.5))
+        w = gains[...,:1]*parallel+gains[...,1:]*(w-parallel)
+    return ell+w
+
+
 def layers(p,x,state,depth,*,evidence=None,mode="both",trace=None,scales=None):
     h,lag,old,prev,tail = begin(p,x,state)
     slots = []
@@ -36,7 +48,7 @@ def layers(p,x,state,depth,*,evidence=None,mode="both",trace=None,scales=None):
             if i==1:
                 ell = .5*mx.log(mx.mean(h*h,-1,keepdims=True)+1e-5)
                 if "write" in p:
-                    ell = mx.concatenate([ell,mx.zeros((*ell.shape[:-1],3))],-1)
+                    ell = mx.concatenate([ell,mx.zeros((*ell.shape[:-1],p["centers"].shape[1]-1))],-1)
             scale = .25*(ell-p["centers"][i-1])
             lift = scale@p["radius_qk"] if "write" in p else scale*p["radius_qk"]
             qkv = mx.concatenate([qkv[...,:16]+lift,qkv[...,16:]],-1)
@@ -73,8 +85,7 @@ def layers(p,x,state,depth,*,evidence=None,mode="both",trace=None,scales=None):
             before = ell
             if "write" in p:
                 features = mx.concatenate([z,norm(att),scale],-1)
-                v,b = mx.split((features@p["write"])*(68**-.5),2,-1)
-                ell = ell+mx.sigmoid(b)*v
+                ell = write_memory(p,ell,features)
             else:
                 ell = ell+(z@p["innovation"])*(32**-.5)
             scales.append(.25*(ell-p["centers"][i]))

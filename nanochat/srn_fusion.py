@@ -15,7 +15,7 @@ def fuse(v,a,gain,explicit=False):
     return h+gain*pairs,mass
 
 
-def forward(p,x,ds,gain=.125,explicit=False,mode="both",trace=None):
+def forward(p,x,ds,gain=.125,explicit=False,mode="both",trace=None,memories=None):
     state = None
     radial = "radius_qk" in p
     if radial:
@@ -33,7 +33,10 @@ def forward(p,x,ds,gain=.125,explicit=False,mode="both",trace=None):
         a = prior(p,u[0])[...,None]*transport(p,u)
         v = mx.stack([norm(mx.stack(short)),u],-2)
         if "write" in p:
-            v = v+(mx.stack(scales)@p["radius_out"])[...,None,:]
+            bank = mx.stack(scales)
+            if memories is not None:
+                memories.append(bank)
+            v = v+(bank@p["radius_out"])[...,None,:]
         elif scales is not None:
             v = v+mx.stack(scales)[...,None,:]*p["radius_out"]
         elif radial:
@@ -44,10 +47,10 @@ def forward(p,x,ds,gain=.125,explicit=False,mode="both",trace=None):
         yield t,mass,logits,u
 
 
-def loss(p,x,ds,y,depth,gain=.125,mode="both"):
+def loss(p,x,ds,y,depth,gain=.125,mode="both",memories=None):
     assert depth==4
     total = 0.
-    for t,r,z,_ in forward(p,x,ds,gain,mode=mode):
+    for t,r,z,_ in forward(p,x,ds,gain,mode=mode,memories=memories):
         ll = _observed(z,y[t:t+16].T)[0]
         b = ll.max(-1,keepdims=True)
         total -= (mx.log((r*mx.exp(ll-b)).sum(-1))+b[...,0]).sum()

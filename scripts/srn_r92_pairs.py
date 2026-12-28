@@ -32,7 +32,12 @@ def jac(p,x):
                           p["position2"],p["short"])[:,:1]@p["read2"]
                 f = mx.concatenate([z,norm(a),s],-1)
                 v,b = mx.split((f@p["write"])*(68**-.5),2,-1)
-                mem = mem+v*mx.sigmoid(b)
+                w = v*mx.sigmoid(b)
+                if "novelty" in p:
+                    gains = 2*mx.sigmoid((f@p["novelty"])*(68**-.5))
+                    b = mem*(mem*w).sum(-1,keepdims=True)/((mem*mem).sum(-1,keepdims=True)+1e-5)
+                    w = gains[...,1:]*w+(gains[...,:1]-gains[...,1:])*b
+                mem = mem+w
                 step = mx.sigmoid(p["damping"]) if i else 1.
                 row = rotate(row,p["turn"])+step*(update(p,"2",row,z,a,i+1)-row)
                 out.append(mx.concatenate([(row-after[:,-1:])/unit,mem-end[:,-1:]],-1)[:,0])
@@ -49,10 +54,10 @@ def jac(p,x):
     return result
 
 
-def run(data,out,sha):
+def run(data,out,sha,parent="r92full",check=verify):
     mx.set_cache_limit(48<<20)
-    verify()
-    root = data/"r92full"
+    check()
+    root = data/parent
     assert digest(root/"exits.npz")==sha
     assert digest(root/"bpe.json")=="00e572305f4db24ffbda6362563829b522dc7db7d40b54eba7dab8d2aabc71c0"
     p = mx.load(str(root/"exits.npz"))
@@ -88,8 +93,12 @@ def run(data,out,sha):
             print(tag,"irrelevant" if edit==2 else "swap",
                   np.sqrt(((v[::4]-v[edit::4])**2).mean(-1)).reshape(4,128,4).mean(1),flush=True)
     mx.clear_cache()
-    tune(data,out,sha,"r92full")
+    tune(data,out,sha,parent)
 
 
 if __name__=="__main__":
-    run(Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3])
+    if len(sys.argv)==5:
+        from scripts.srn_r93 import verify as check93
+        run(Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3],sys.argv[4],check93)
+    else:
+        run(Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3])
