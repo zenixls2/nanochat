@@ -33,6 +33,15 @@ differed. This is numerical agreement, not bitwise training reproducibility.
 The full run additionally checks a canonical digest of the actual parameter,
 Adam and generator bytes across each exec, separately from the archive digest.
 
+Full no-turn control: 48,000 updates, 98,304,000 targets, 935.08 training
+seconds, 2.107484 BPB on the reused validation slice. All five boundary
+digests and weight reloads passed. Sampled worker peak was 559.2 MiB,
+ending at 369.33 MiB. At step 36864 RSS fell from 1373.67 to 368.59 MiB
+versus the interrupted control. The runs already differ at 1024 before
+the first full-run restart, so the matched boundary bytes do not imply
+identical independent runs. Power conditions differed. Artifact:
+`r93bounded/exits.npz`, SHA256 `526665f29ec7c24f8cd831a82341ee6d24691b5972050e8967af467c225b0684`.
+
 For the innovation arm decompose the gated write w at memory m:
 
     b = m (mᵀ w)/(mᵀ m+ε)
