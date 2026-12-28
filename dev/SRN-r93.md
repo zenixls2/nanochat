@@ -25,6 +25,14 @@ trigger is sampled every 1024 updates; only the external watchdog enforces
 the 1536 MiB budget. The small regression run forces replacement at 512
 and compares the 1024-step result with the original run.
 
+The guarded 512+512 smoke run passed the input, RNG, causal, optimizer
+round-trip and gradient checks. Worker RSS sampled in the loop was 554.34
+MiB before replacement, 307.86 after loading and 370.94 at 1024. BPB was
+2.563834511 vs 2.563834355 without replacement. The weight archive digests
+differed. This is numerical agreement, not bitwise training reproducibility.
+The full run additionally checks a canonical digest of the actual parameter,
+Adam and generator bytes across each exec, separately from the archive digest.
+
 For the innovation arm decompose the gated write w at memory m:
 
     b = m (mᵀ w)/(mᵀ m+ε)

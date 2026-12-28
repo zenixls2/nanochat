@@ -5,6 +5,7 @@ import os
 import subprocess
 import time
 import math
+import hashlib
 import numpy as np
 import tempfile
 import mlx.core as mx
@@ -59,6 +60,15 @@ def blocks(cache,first,end,gen):
             ds = 1+(a>.05).astype(np.int32)+(a>.2)+(a>.65)
             for j in range(n):
                 yield mx.array(x[j]),mx.array(ds[j]),mx.array(y[j])
+
+
+def fingerprint(net,gen):
+    h = hashlib.sha256(gen.get_state().numpy().tobytes())
+    for name in ("params","m","v"):
+        for k,v in sorted(getattr(net,name).items()):
+            h.update(f"{name}/{k}/{v.shape}".encode())
+            h.update(np.asarray(v).tobytes())
+    return h.hexdigest()
 
 
 def save_state(path,net,gen,i,elapsed):
@@ -125,7 +135,7 @@ def train(data,out,factory=control,precheck=check,steps=48000):
     marker = os.environ.pop("R93_SEGMENT_FD",None)
     if marker is not None:
         with os.fdopen(int(marker),"r") as pipe:
-            pid,run,sha,vsha = pipe.read(512).split(":")
+            pid,run,sha,vsha,expected = pipe.read(512).split(":")
         assert pid==str(os.getpid()) and run==out.name
         cache = out/"train.u16"
         assert digest(cache)=="46c671ffff67150ffd3b72324bc4ad1c578c78beb610ac5d06a0a4579ce0cf8d"
@@ -133,8 +143,9 @@ def train(data,out,factory=control,precheck=check,steps=48000):
         val = torch.from_numpy(np.load(valid,allow_pickle=False))
         net = factory()
         first,elapsed = restore(resume,sha,net,gen)
+        assert fingerprint(net,gen)==expected
         assert 0<first<steps and first%128==0
-        print("restored",first,"RSS",telemetry(),flush=True)
+        print("restored",first,"RSS",telemetry(),"state SHA",expected,flush=True)
     else:
         precheck()
         check_stream(factory)
@@ -182,7 +193,7 @@ def train(data,out,factory=control,precheck=check,steps=48000):
                 print("segment",i,sha,flush=True)
                 rd,wr = os.pipe()
                 with os.fdopen(wr,"w") as pipe:
-                    pipe.write(f"{os.getpid()}:{out.name}:{sha}:{vsha}")
+                    pipe.write(f"{os.getpid()}:{out.name}:{sha}:{vsha}:{fingerprint(net,gen)}")
                 os.set_inheritable(rd,True)
                 os.environ["R93_SEGMENT_FD"] = str(rd)
                 if "R93_LAUNCHER" in os.environ:
