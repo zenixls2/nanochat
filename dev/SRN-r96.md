@@ -45,3 +45,21 @@ stem, but a full tied SwiGLU has 32,160 FP32 weights (125.6 KiB) before
 attention or activations. It cannot be staged in a 32 KiB threadgroup.
 Keep MLX GEMMs and R95's Metal VJPs; no persistent-kernel speedup claimed.
 See [dependency analysis](SRN-r96-parallel.md) and [matrix budget](SRN-r96-budget.md).
+
+## Paired comparison protocol
+
+`scripts/srn_r96_paired.py` takes SHA-pinned final checkpoints in R95,
+prefix, transformer, thin order. Compare bits on the identical 1,620
+validation windows, aggregating by actual decoded bytes. Resample 45
+contiguous blocks of 36 windows 10,000 times with the same indices for
+both arms, recomputing each ratio. Report percentile intervals, block
+wins and separate BPB differences for positions 1–16, 17–32, 33–48 and
+49–64. This measures sensitivity to the sampled text, not to random
+training seeds; blocks can cross document boundaries. These are reused
+validation data, not a new test set.
+
+Also apply parallel-prefix attention to **frozen R95 weights**. The first
+16 positions have no cross-chunk context, so serve as a negative control.
+Later changes include both altered stem and first-refinement history.
+This intervention isolates the immediate effect of changing history;
+retraining can compensate and needs a separate comparison.
