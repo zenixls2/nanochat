@@ -37,7 +37,11 @@ def write_memory(p,ell,features):
     return ell+w
 
 
-def layers(p,x,state,depth,*,evidence=None,mode="both",trace=None,scales=None):
+def layers(p,x,state,depth,*,evidence=None,mode="both",trace=None,scales=None,metal=False):
+    pair_read = reads
+    if metal:
+        from .srn_metal import reads as pair_read
+        assert mode=="fixed" and "write" in p and evidence is not None and trace is None
     h,lag,old,prev,tail = begin(p,x,state)
     slots = []
     for i in range(depth+1):
@@ -57,7 +61,7 @@ def layers(p,x,state,depth,*,evidence=None,mode="both",trace=None,scales=None):
         here = qkv[...,8:]
         slots.append(here)
         kv = here
-        if prev is not None:
+        if prev is not None and not (metal and i>1):
             near = prev[i]+mx.sigmoid(p["blend"][min(i,1)])*(prev[-1]-prev[i])
             kv = mx.concatenate(([old] if old is not None else [])+[near,here],1)
         q = qkv[...,:8]
@@ -65,7 +69,7 @@ def layers(p,x,state,depth,*,evidence=None,mode="both",trace=None,scales=None):
             evidence.append(here)
             anchor = mx.concatenate(evidence,1) if len(evidence)>1 else here
         if evidence is not None and i>1 and mode=="fixed":
-            att = reads(q,anchor,lag,p["position2"],p["short"])@p["read2"]
+            att = pair_read(q,anchor,lag,p["position2"],p["short"])@p["read2"]
         elif evidence is not None and i>1 and mode!="off":
             if mode=="reference":
                 dynamic,fixed = [reads(q,k,lag,p["position2"],p["short"]) for k in (kv,anchor)]
@@ -75,10 +79,17 @@ def layers(p,x,state,depth,*,evidence=None,mode="both",trace=None,scales=None):
                 dynamic,fixed = mx.split(both,2,0)
             att = (dynamic+mx.sigmoid(p["persistent"])*(fixed-dynamic))@p["read2"]
         else:
-            att = reads(q,kv,lag,p["position"+s],p["short"] if i else None)@p["read"+s]
+            att = (pair_read if i else reads)(q,kv,lag,p["position"+s],p["short"] if i else None)@p["read"+s]
         if i:
             att,short = mx.split(att,2,1)
-        after = update(p,s,h,z,att,i)
+        if metal=="glu":
+            from .srn_metal import glu
+            a = h+z+att
+            after = a+glu(norm(a)@p["glu"+s])@p["down"+s]
+            if "step" in p and i>=3:
+                after = h+mx.sigmoid(p["step"])*(after-h)
+        else:
+            after = update(p,s,h,z,att,i)
         if evidence is not None and i>1 and mode!="undamped":
             after = h+mx.sigmoid(p["damping"])*(after-h)
         if i and scales is not None:
@@ -89,7 +100,8 @@ def layers(p,x,state,depth,*,evidence=None,mode="both",trace=None,scales=None):
             else:
                 ell = ell+(z@p["innovation"])*(32**-.5)
             scales.append(.25*(ell-p["centers"][i]))
-            after = rotate(h,p["turn"])+(after-h)
+            if not metal or "turn" in p:
+                after = rotate(h,p["turn"])+(after-h)
         if trace is not None and i:
             row = (h,after,q,kv,anchor if evidence is not None else None,lag)
             trace.append(row if scales is None else (*row,before,ell))
