@@ -24,7 +24,7 @@ def forward(p,x,ds,gain=.125,explicit=False,mode="both",trace=None):
     for c,t in enumerate(range(0,len(x),16)):
         ids = x[t:t+16]
         hs,short = [],[]
-        scales = [] if "innovation" in p else None
+        scales = [] if "innovation" in p or "write" in p else None
         for h,diff,slots,tail in layers(p,ids,state,4,evidence=evidence,mode=mode,trace=trace,scales=scales):
             hs.append(h)
             short.append(h+diff)
@@ -32,7 +32,9 @@ def forward(p,x,ds,gain=.125,explicit=False,mode="both",trace=None):
         u = norm(mx.stack(hs))
         a = prior(p,u[0])[...,None]*transport(p,u)
         v = mx.stack([norm(mx.stack(short)),u],-2)
-        if scales is not None:
+        if "write" in p:
+            v = v+(mx.stack(scales)@p["radius_out"])[...,None,:]
+        elif scales is not None:
             v = v+mx.stack(scales)[...,None,:]*p["radius_out"]
         elif radial:
             v = v+radius(mx.stack([mx.stack(short),mx.stack(hs)],-2))*p["radius_out"]

@@ -35,8 +35,11 @@ def layers(p,x,state,depth,*,evidence=None,mode="both",trace=None,scales=None):
         if i and scales is not None:
             if i==1:
                 ell = .5*mx.log(mx.mean(h*h,-1,keepdims=True)+1e-5)
+                if "write" in p:
+                    ell = mx.concatenate([ell,mx.zeros((*ell.shape[:-1],3))],-1)
             scale = .25*(ell-p["centers"][i-1])
-            qkv = mx.concatenate([qkv[...,:16]+scale*p["radius_qk"],qkv[...,16:]],-1)
+            lift = scale@p["radius_qk"] if "write" in p else scale*p["radius_qk"]
+            qkv = mx.concatenate([qkv[...,:16]+lift,qkv[...,16:]],-1)
         elif i and "radius_qk" in p:
             qkv = mx.concatenate([qkv[...,:16]+radius(h)*p["radius_qk"],qkv[...,16:]],-1)
         here = qkv[...,8:]
@@ -68,7 +71,12 @@ def layers(p,x,state,depth,*,evidence=None,mode="both",trace=None,scales=None):
             after = h+mx.sigmoid(p["damping"])*(after-h)
         if i and scales is not None:
             before = ell
-            ell = ell+(z@p["innovation"])*(32**-.5)
+            if "write" in p:
+                features = mx.concatenate([z,norm(att),scale],-1)
+                v,b = mx.split((features@p["write"])*(68**-.5),2,-1)
+                ell = ell+mx.sigmoid(b)*v
+            else:
+                ell = ell+(z@p["innovation"])*(32**-.5)
             scales.append(.25*(ell-p["centers"][i]))
             after = rotate(h,p["turn"])+(after-h)
         if trace is not None and i:
