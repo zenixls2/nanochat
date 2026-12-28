@@ -32,3 +32,11 @@ checks against the reference. Finite fixtures are not a floating-point
 equivalence proof. Peak sampled process RSS stayed below 387 MiB in paired
 screens; cumulative MLX peak rose from about 141 to 192 MiB in the chosen
 run. R94 remains available. No early stopping or hidden path pruning.
+
+Full retrain: 122,775 parameters, initial 3.9571462 BPB, 48,000 updates
+(98,304,000 targets). Training intervals totaled 651.19 s (~150,961 tokens/s)
+versus 683.35 s for R94, a 4.94% throughput increase. Sampled RSS peaked at
+559.4 MiB versus 551.6. Final checkpoint replay gave 2.108340 BPB versus
+2.109689 R94 and 2.107484 R93 on the reused 262,007-byte validation sample.
+Separate single runs, different FP32 reduction orders and uncontrolled GPU
+clocks; the small BPB differences do not establish a quality advantage.
