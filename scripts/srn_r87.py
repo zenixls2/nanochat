@@ -148,7 +148,8 @@ def evaluate(p,q,router,tok):
     scores = np.take_along_axis(prob,opts[None],-1)
     hit = ((scores.argmax(-1)==gold)&((scores==scores.max(-1,keepdims=True)).sum(-1)==1))
     hit = hit.reshape(4,4,128,4)
-    print("full vocab unique hits",((prob.argmax(-1)==gold)&
+    token_gold = np.take_along_axis(opts,gold[:,None],-1)[:,0]
+    print("full vocab unique hits",((prob.argmax(-1)==token_gold)&
           ((prob==prob.max(-1,keepdims=True)).sum(-1)==1)).sum(1))
     print("original vs edited choice changes",
           (scores.argmax(-1).reshape(4,-1,4)[:,:,0]!=scores.argmax(-1).reshape(4,-1,4)[:,:,3]).sum(1))
