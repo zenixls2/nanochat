@@ -36,3 +36,16 @@ sampled worker peak, 138.39 MiB MLX peak, 2.563834129 BPB vs 2.563833987
 R93 bounded. Independent reference validation on the same reused slice.
 Checks include random VJPs, full gradients, causal suffix changes, likelihood
 replay, stream and optimizer round-trip. Agreement is tolerance based.
+
+## Full run
+
+48,000 updates, 98,304,000 targets, 122,775 parameters, four refinements.
+Training clock 683.35 s (~143.9k tokens/s), vs bounded R93 935.08 s
+(~105.1k), 26.9% less training time. This includes recompilation but not
+process replacement, preparation, checkpoints or scoring. The runs were
+not simultaneous or frequency controlled. Sampled worker peak 551.6 MiB,
+final RSS 354.81 MiB. Five state digests passed across worker replacement.
+The reference scorer measured 2.109689 BPB vs R93 2.107484 (+0.002205)
+on the reused slice. One run each cannot establish quality equivalence
+or isolate the effect of rounding. Keep both checkpoints.
+`r94full/exits.npz` SHA256 `290dc182f6737007009583d51c0c406cd004818eacb6c963ac0d48f06d809452`.
