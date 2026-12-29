@@ -48,7 +48,12 @@ def forward(p,x,mode="metal",trace=None,*,audit="base",transitions=None,cache_st
     delta = mx.exp(mx.tanh(p["compat"]))-1
     for t in range(0,len(x),16):
         h = p["E"][x[t:t+16].T]
-        b = mx.softmax(norm(h)@p["init_b"],-1)
+        stem = getattr(cache_state,"stem",None)
+        if stem is None:
+            b = mx.softmax(norm(h)@p["init_b"],-1)
+        else:
+            assert len(x)<=64 and mode=="metal" and audit=="base"
+            b,initial,r0 = (a[x[t:t+16].T] for a in stem)
         if mode=="product":
             b = independent(b)
         if cache_state is not None:
@@ -66,8 +71,8 @@ def forward(p,x,mode="metal",trace=None,*,audit="base",transitions=None,cache_st
         mask = mx.where(lag>=0,bias,-float("inf"))
         for i in range(5):
             s = "2" if i else ""
-            r = norm(h)*p["gain"+s]
-            q,k,v = mx.split(r@p["memory"+s],3,-1)
+            r = r0 if i==0 and stem is not None else norm(h)*p["gain"+s]
+            q,k,v = mx.split(initial if i==0 and stem is not None else r@p["memory"+s],3,-1)
             q,k,v = rotate(split(q),t),rotate(split(k),t),split(v)
             if i==4 and cache_state is not None:
                 cache_state.commit(p,t,h,b,k,v)
