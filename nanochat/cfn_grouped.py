@@ -27,7 +27,7 @@ def expand(p,multi=False):
     # Assemble block diagonals once per update; residual coordinates stay fixed.
     def diag(a):
         g,i,j=a.shape
-        if multi in ("cyclic","lift"):
+        if multi in ("cyclic","lift","heads"):
             delta=np.arange(g)[None,:]-np.arange(g)[:,None]
             sign=mx.array(np.where(delta<0,-1.,1.).astype("f")/np.float32(g**.5))
             blocks=a[mx.array((delta%g).astype("i"))]*sign[:,:,None,None]
@@ -59,7 +59,7 @@ def expand(p,multi=False):
             z["src"+s]=shuffle(mx.concatenate([a.reshape(96,-1)
                 for a in mx.split(src,[2,4,6,8],-1)],-1),i)
             z["read"+s]=diag(p["read"+s])
-            z["clock"+s]=p["clock"+s].reshape(4,4) if multi is True else p["clock"+s]
+            z["clock"+s]=p["clock"+s].reshape(4,4) if multi in (True,"heads") else p["clock"+s]
     return z
 
 

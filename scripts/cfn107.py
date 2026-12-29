@@ -20,7 +20,7 @@ def oracle(params,x,multi=False):
     def mul(a,k,n=0):
         for _ in range(n):
             a=a.reshape(*a.shape[:2],12,8).swapaxes(-1,-2)
-        if multi in ("cyclic","lift"):
+        if multi in ("cyclic","lift","heads"):
             xg=a.reshape(*a.shape[:2],8,-1)
             extended=np.concatenate([-xg,xg],axis=2)
             return sum(extended[:,:,8-r:16-r]@p[k][r] for r in range(8))/np.sqrt(8)
@@ -42,7 +42,7 @@ def oracle(params,x,multi=False):
         else:
             q,k,dt,o,v=[a.reshape(b,t,-1) for a in np.split(mul(u,"src"+s,i),[2,4,6,8],-1)]
             chunks=[]
-            for qq,kk,delta,off,val,bias in zip(*[np.split(a,4 if multi is True else 1,-1)
+            for qq,kk,delta,off,val,bias in zip(*[np.split(a,4 if multi in (True,"heads") else 1,-1)
                     for a in (q,k,dt,o,v,p["clock"+s])]):
                 kk=sig(kk)
                 qq=soft(qq)/np.sqrt(1+np.cumsum(kk*kk,1))
@@ -117,7 +117,7 @@ def check(multi=False,cool=False):
     for k in p:
         compare(g[k],h[k],8e-6,3e-3)
         assert mx.abs(g[k]).max().item()>0,k
-    name={"lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
+    name={"heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
     print("PASS",name,"causal scan, phase intervention, gradients; learned 122144 expanded",
           sum(v.size for v in z.values()),flush=True)
 
@@ -129,7 +129,7 @@ def measure(p,*args,multi=False):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi={"r107":False,"r108":True,"r109":"cyclic","r110":"cyclic","r111":"lift"}[out.name]
-    cool=out.name in ("r110","r111")
+    multi={"r107":False,"r108":True,"r109":"cyclic","r110":"cyclic","r111":"lift","r112":"heads"}[out.name]
+    cool=out.name in ("r110","r111","r112")
     train(data,out,lambda:Grouped(multi,cool),lambda:check(multi,cool),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)

@@ -135,3 +135,22 @@ Repeat R110 from scratch with only R108's quadratic decoder term
 (coefficient 0.15). Keep R110's single phase kernel per layer,
 negacyclic maps, learning rate, initialization and fixed 48,000-step
 endpoint. 122,144 learned FP32 values, 785,104 expanded elements.
+
+### R111 results
+
+SHA256 `b3b9f7d7abeb057ad80dcafa90c06ece50d67feee6fc2d539dba2ad7983021d9`.
+585.60 training seconds, 409.6 MiB sampled peak RSS. Separate guarded
+training and audit passed. Reloaded BPB 2.107172, delta to LT +0.005896
+[0.001631,0.010520], 18/45 blocks improved. R87 unrestricted 0/2048;
+four-choice 511/2048, zero strict groups. FP64 max TV 2.419e-6,
+zero argmax changes on 512 positions. Decoder rank 40→96, spectral
+participation 12.386→12.939. Frozen removal costs 0.157260 BPB, yet
+training with the lift costs 0.005265 BPB vs R110 on this seed.
+
+## R112: isolate four phase heads
+
+Repeat R110 with four separate 4-frequency kernels reading 24 values
+each in every field layer. Keep the linear decoder, negacyclic maps,
+initialization, 122,144 FP32 weights, schedule and final-step protocol.
+Test whether separate history selection offsets reduced frequency
+resolution per kernel.
