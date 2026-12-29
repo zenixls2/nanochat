@@ -18,8 +18,7 @@ def load(data,name,pin,template):
 
 
 def main(data,pin,name="r107"):
-    assert name in ("r107","r108")
-    multi=name=="r108"
+    multi={"r107":False,"r108":True,"r109":"cyclic"}[name]
     torch.set_num_threads(4)
     mx.set_cache_limit(48<<20)
     cfn.check(multi)
@@ -44,7 +43,7 @@ def main(data,pin,name="r107"):
     static=evaluate("no phase",lambda a:cfn.predict(z,a,"static"),val,fixture)
     print("no phase minus",name)
     report(static-bits,lengths)
-    if multi:
+    if multi is True:
         for key in ("E","decoder"):
             sv=np.linalg.svd(np.asarray(z[key],dtype=float),compute_uv=False)
             print(key,"rank @1e-5",int((sv>sv[0]*1e-5).sum()),"participation",

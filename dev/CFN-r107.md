@@ -70,3 +70,32 @@ and mean mass at lag ≥16. Check the reconstructed FP64 kernel against
 the learned FP32 read. Degree 1 is the actual kernel. Degree 3 only
 reweights the recorded scores, with no changes to downstream states or
 validation predictions. Neither statistic measures task relevance.
+
+### R108 results
+
+SHA256 `6f7c275a9abe2225194bd74c7bb5c763acabd9c4a00e55b943e3e8b7d390f031`.
+656.66 training seconds, 411.6 MiB sampled peak RSS. Separate guarded
+training and audit passed. Reloaded BPB 2.129292 vs LT 2.101276,
+paired delta +0.028017 [0.022659,0.034157], 2/45 blocks improved.
+R87 unrestricted 0/2048, four-choice 492/2048, zero strict groups.
+FP64 max TV 2.305e-6 with zero argmax changes on 512 validation positions.
+Phase removal costs 0.071535 BPB. Reverting the decoder alone costs
+0.167126 BPB, despite a small change in spectral participation (12.30
+to 12.90 for rank 40 to 96). This shows dependence after co-training;
+it cannot isolate the effect of adding the lift during training.
+Across 12 heads the median effective position counts range from 5.64
+to 16.43. Cubing frozen scores lowers that range to 1.55–4.00.
+
+## R109: negacyclic block matrices
+
+Return to R107 and change only how the eight learned blocks in each
+grouped map are assembled. Output group j receives input i through
+`W[(j-i) mod 8] / sqrt(8)` with a sign flip when j < i. This connects
+every pair of groups while preserving the squared Frobenius norm of
+the original block diagonal map: each block appears eight times with
+squared coefficient 1/8. The constraint couples different group pairs.
+Layers remain untied. The FP64 oracle uses a sign-extended input and
+eight shifted products, independently of dense weight assembly. Seed,
+data order, optimizer, 122,144 FP32 weights and 48,000-step endpoint
+are unchanged. No auxiliary data. Retain the original linear decoder
+and single signed phase kernel per layer.

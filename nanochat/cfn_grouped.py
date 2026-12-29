@@ -27,6 +27,11 @@ def expand(p,multi=False):
     # Assemble block diagonals once per update; residual coordinates stay fixed.
     def diag(a):
         g,i,j=a.shape
+        if multi=="cyclic":
+            delta=np.arange(g)[None,:]-np.arange(g)[:,None]
+            sign=mx.array(np.where(delta<0,-1.,1.).astype("f")/np.float32(g**.5))
+            blocks=a[mx.array((delta%g).astype("i"))]*sign[:,:,None,None]
+            return blocks.swapaxes(1,2).reshape(g*i,g*j)
         return (a[:,:,None,:]*mx.eye(g)[:,None,:,None]).reshape(g*i,g*j)
     def shuffle(a,n):
         for _ in range(n):
@@ -34,7 +39,7 @@ def expand(p,multi=False):
         return a
     z=dict(E=p["E"]@p["Eproj"],gate=p["gate"]@p["gateproj"],near=p["near"],
            route=p["route"],out=diag(p["out"]),other=diag(p["other"]))
-    if multi:
+    if multi is True:
         e=z["E"]
         sq=e*e
         mean=sq.mean(0)
@@ -46,14 +51,14 @@ def expand(p,multi=False):
     for i,s in enumerate("0123"):
         z["lag"+s]=shuffle(diag(p["lag"+s]),i)
         up=diag(p["glu"+s]).reshape(96,8,2,48).swapaxes(1,2).reshape(96,768)
-        z["glu"+s]=shuffle(rotate@up if multi else up,i)
+        z["glu"+s]=shuffle(rotate@up if multi is True else up,i)
         z["down"+s]=diag(p["down"+s])
         if i:
             src=diag(p["src"+s]).reshape(96,8,20)
             z["src"+s]=shuffle(mx.concatenate([a.reshape(96,-1)
                 for a in mx.split(src,[2,4,6,8],-1)],-1),i)
             z["read"+s]=diag(p["read"+s])
-            z["clock"+s]=p["clock"+s].reshape(4,4) if multi else p["clock"+s]
+            z["clock"+s]=p["clock"+s].reshape(4,4) if multi is True else p["clock"+s]
     return z
 
 

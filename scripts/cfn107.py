@@ -20,6 +20,10 @@ def oracle(params,x,multi=False):
     def mul(a,k,n=0):
         for _ in range(n):
             a=a.reshape(*a.shape[:2],12,8).swapaxes(-1,-2)
+        if multi=="cyclic":
+            xg=a.reshape(*a.shape[:2],8,-1)
+            extended=np.concatenate([-xg,xg],axis=2)
+            return sum(extended[:,:,8-r:16-r]@p[k][r] for r in range(8))/np.sqrt(8)
         if multi and k.startswith("glu"):
             h=np.array([[(-1)**((i&j).bit_count()) for j in range(8)] for i in range(8)])
             a=(h@a.reshape(*a.shape[:2],8,12))/np.sqrt(8)
@@ -38,7 +42,7 @@ def oracle(params,x,multi=False):
         else:
             q,k,dt,o,v=[a.reshape(b,t,-1) for a in np.split(mul(u,"src"+s,i),[2,4,6,8],-1)]
             chunks=[]
-            for qq,kk,delta,off,val,bias in zip(*[np.split(a,4 if multi else 1,-1)
+            for qq,kk,delta,off,val,bias in zip(*[np.split(a,4 if multi is True else 1,-1)
                     for a in (q,k,dt,o,v,p["clock"+s])]):
                 kk=sig(kk)
                 qq=soft(qq)/np.sqrt(1+np.cumsum(kk*kk,1))
@@ -54,7 +58,7 @@ def oracle(params,x,multi=False):
     f=norm(h)
     ab=.0001+.9998*sig(f@p["route"])
     bias=(p["gate"]@p["gateproj"])[x%16]
-    if multi:
+    if multi is True:
         e=e+.15*(e**2-(e**2).mean(0))/np.sqrt((e**2).mean(0)+1e-6)
     n,r=[soft(mul(a,k).reshape(b,t,d)@e.T+bias) for a,k in [(local,"out"),(f,"other")]]
     u=.5
@@ -106,7 +110,7 @@ def check(multi=False):
     for k in p:
         compare(g[k],h[k],8e-6,3e-3)
         assert mx.abs(g[k]).max().item()>0,k
-    print("PASS","R108" if multi else "R107","causal scan, phase intervention, gradients; learned 122144 expanded",
+    print("PASS",{"cyclic":"R109",True:"R108",False:"R107"}[multi],"causal scan, phase intervention, gradients; learned 122144 expanded",
           sum(v.size for v in z.values()),flush=True)
 
 
@@ -117,7 +121,6 @@ def measure(p,*args,multi=False):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    assert out.name in ("r107","r108")
-    multi=out.name=="r108"
+    multi={"r107":False,"r108":True,"r109":"cyclic"}[out.name]
     train(data,out,lambda:Grouped(multi),lambda:check(multi),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
