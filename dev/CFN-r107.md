@@ -62,3 +62,11 @@ distinct degree-two monomials on 40 input features. This permits a
 96-dimensional decoder column space without adding independent weights.
 The expanded dictionary has 785,104 elements. Changes are bundled;
 frozen interventions only measure dependence at the trained endpoint.
+
+For the first 32 training windows, measure each head's kernel energy
+distribution over positions i ≤ t for t = 32…63 (zero-based).
+With `p_i = s_i^(2d) / sum_j s_j^(2d)` report median `1/sum_i p_i²`
+and mean mass at lag ≥16. Check the reconstructed FP64 kernel against
+the learned FP32 read. Degree 1 is the actual kernel. Degree 3 only
+reweights the recorded scores, with no changes to downstream states or
+validation predictions. Neither statistic measures task relevance.
