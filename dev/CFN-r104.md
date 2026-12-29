@@ -47,3 +47,10 @@ parameter sets. No claim of parameter-matched improvement or of SU(2).
    prefixes with an identical final 16 inputs, use log odds IDs 65 vs 66.
    Estimate C11,C22,C12, K1122 and a 1000-resample interval. No test
    targets, hyperparameter fitting or selection from this diagnostic.
+
+Review additions before joint training: score every graph again with the
+input cropped to the query, group by hop and recheck the first passing
+group one sequence at a time. Test ties, choice indices and out-of-choice
+winners. Bootstrap the same draw indices at both noise scales. Under
+linear response `C12(2ε) = 4 C12(ε)`; report a paired interval for the
+residual. The contrast variance is `C11 + C22 - 2 C12`.

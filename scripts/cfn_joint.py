@@ -8,7 +8,7 @@ from scripts.cfn_r104 import check,compare,shifted,initial
 from scripts.srn_r93_control import blocks,digest
 from scripts.srn_r87 import graphs,restore
 from scripts.srn_r88_pairs import pair_data,transfer
-from scripts.srn_r102_audit import evaluate,validation
+from scripts.srn_r102_audit import evaluate,validation,outcomes
 from nanochat.cfn_wide import predict,heads,adam_update,_observed,switch
 
 
@@ -64,6 +64,11 @@ def update(p,m,v,x,y,rows,i):
 
 
 def verify(p,x,y,rows):
+    fixture=np.eye(10)[[7,1,7,7]]
+    fixture[2,4]=1
+    fixture[3,4]=2
+    full,choice=outcomes(fixture,np.tile([5,7],(4,1)),np.ones(4,int))
+    assert full.tolist()==[True,False,False,False] and choice.tolist()==[True,False,True,True]
     a,b,t,ans=mix(x,y,rows)
     pr=predict(p,a)
     gold=pr[16:][mx.arange(16),t,ans]
@@ -78,6 +83,34 @@ def verify(p,x,y,rows):
         return switch(mx.concatenate([ab,_observed(z,ids.T)[0]],-1))[0][mx.arange(16),t]
     compare(prior(altered),prior(b[:,16:]),1e-7,0)
     print("PASS same input-only prediction, shifted CE and label intervention",flush=True)
+
+
+def cropped(p,tok,fixture,name):
+    ids,at,opts,gold=fixture
+    assert ids.shape==(2048,64)
+    values=np.empty((len(ids),1024),np.float32)
+    get=mx.compile(lambda x:predict(p,x)[:,-1])
+    for t in np.unique(at):
+        ix=np.flatnonzero(at==t)
+        for j in range(0,len(ix),32):
+            batch=ix[j:j+32]
+            values[batch]=np.asarray(get(mx.array(ids[batch,:1+t].T)))
+    assert np.isfinite(values).all()
+    np.testing.assert_allclose(values.sum(1),1,atol=6e-6)
+    good=outcomes(values,opts,gold)[0].reshape(4,128,4)
+    strict=good.all(2)
+    print(name,"cropped unrestricted",good.sum(),"strict",strict.sum(),
+          "items by hop",good.sum((1,2)),"groups by hop",strict.sum(1),flush=True)
+    if name=="R87" and strict.any():
+        i=int(np.flatnonzero(strict)[0])
+        print("unrestricted group (zero based)",i,"hop",1+i//128)
+        for j in range(i*4,i*4+4):
+            prefix=ids[j,:1+at[j]]
+            dist=np.asarray(predict(p,mx.array(prefix[:,None]))[0,-1])
+            target=opts[j,gold[j]]
+            assert dist.argmax()==target and (dist==dist.max()).sum()==1
+            print(tok.decode(prefix[1:].tolist()),"predicted",tok.decode([int(dist.argmax())]),
+                  "gold",tok.decode([int(target)]),"p",dist.max(),flush=True)
 
 
 def main(data,out,pin):
@@ -96,16 +129,22 @@ def main(data,out,pin):
     examples=independent(tok,(test,fresh),1536).reshape(3072,16,66)
     m={k:mx.zeros_like(a) for k,a in p.items()}
     v=m.copy()
+    pending=[]
     for i,(x,_,y) in enumerate(blocks(cache,4096,7168,torch.Generator().manual_seed(104)),1):
         rows=mx.array(examples[i-1])
         if i==1:
             verify(p,x,y,rows)
         l,p,m,v=update(p,m,v,x,y,rows,mx.array(i,mx.float32))
         mx.async_eval(l,p,m,v)
+        pending.append(l)
+        if len(pending)>4:
+            assert np.isfinite(pending.pop(0).item())
         if i%512==0:
             assert np.isfinite(l.item())
             print(i,"mixed loss",l.item(),flush=True)
-    out.mkdir(exist_ok=True)
+    assert i==3072
+    assert all(np.isfinite(loss.item()) for loss in pending)
+    out.mkdir(exist_ok=False)
     path=out/"joint.npz"
     mx.savez(str(path),**p)
     frozen=mx.load(str(path))
@@ -113,27 +152,8 @@ def main(data,out,pin):
     print("joint SHA",digest(path),flush=True)
     val,_=validation(data)
     evaluate("R104 joint",lambda x:predict(frozen,x),val,test)
-    for i,(ids,at,opts,gold) in enumerate(zip(*(a.reshape(-1,4,*a.shape[1:]) for a in test))):
-        # Recheck the first passing group using cropped input and no candidate mask.
-        scores=predict(frozen,mx.array(ids.T))[mx.arange(4),mx.array(at.astype("i"))]
-        prob=np.asarray(scores)
-        expected=opts[np.arange(4),gold]
-        if (prob.argmax(1)==expected).all() and ((prob==prob.max(1,keepdims=True)).sum(1)==1).all():
-            print("unrestricted group (zero based)",i,"hop",1+i//128)
-            for row,t,target in zip(ids,at,expected):
-                prefix=row[:1+t]
-                dist=np.asarray(predict(frozen,mx.array(prefix[:,None]))[0,-1])
-                assert dist.argmax()==target and (dist==dist.max()).sum()==1
-                print(tok.decode(prefix[1:].tolist()),"predicted",tok.decode([int(dist.argmax())]),
-                      "gold",tok.decode([int(target)]),"p",dist.max(),flush=True)
-            break
-    # Additional fresh wording, full vocabulary only.
-    ids,at,opts,gold=fresh
-    get=mx.compile(lambda x:predict(frozen,x))
-    values=np.concatenate([np.asarray(get(mx.array(ids[i:i+32].T))[mx.arange(32),
-                           mx.array(at[i:i+32])]) for i in range(0,len(ids),32)])
-    good=(values.argmax(-1)==opts[np.arange(len(ids)),gold])&((values==values.max(-1,keepdims=True)).sum(1)==1)
-    print("transfer unrestricted",good.sum(),"strict",good.reshape(-1,4).all(1).sum(),flush=True)
+    cropped(frozen,tok,test,"R87")
+    cropped(frozen,tok,fresh,"transfer")
 
 
 if __name__=="__main__":

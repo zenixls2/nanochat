@@ -38,6 +38,10 @@ def main(data,root,pin):
     g=rng.standard_normal((16384,2))
     assert abs(moments(g)[-1])<.1
     np.testing.assert_allclose(moments(g),moments(g[:,::-1])[[1,0,2,3]],atol=1e-12)
+    np.testing.assert_allclose(moments(np.tile([[-1.,-1.],[1.,1.]],(2,1))),
+                               [4/3,4/3,4/3,-32/3])
+    assert np.array_equal(np.asarray(f(p)-clean),np.zeros(2))
+    print("PASS frozen response, Gaussian, symmetry and four-draw cumulant controls",pin,flush=True)
     scales={k:mx.sqrt((v*v).mean()) for k,v in p.items()}
     mx.eval(scales)
     keys=sorted(p)
@@ -51,13 +55,19 @@ def main(data,root,pin):
         samples.append(np.asarray(both(p,mx.random.key(104000+i))-clean,dtype=float))
     samples=np.asarray(samples)
     assert np.isfinite(samples).all()
+    draws=rng.integers(len(samples),size=(1000,len(samples)))
+    paired=[]
     for j,e in enumerate((.002,.004)):
         z=samples[:,j]
         m=moments(z)
         assert m[0]*m[1]>=m[2]**2 and min(m[:2])>1e-14
-        boot=np.array([moments(z[rng.integers(len(z),size=len(z))]) for _ in range(1000)])
+        boot=np.array([moments(z[ix]) for ix in draws])
+        paired.append(boot)
         print("noise",e,"drift",z.mean(0),"C11 C22 C12 K1122",m,"K 95%",np.quantile(boot[:,-1],[.025,.975]),
-              "contrast variance",m[0]+m[1]-2*m[2],flush=True)
+              "contrast variance",m[0]+m[1]-2*m[2],"95%",
+              np.quantile(boot[:,0]+boot[:,1]-2*boot[:,2],[.025,.975]),flush=True)
+    print("paired C12(.004)-4*C12(.002) 95%",
+          np.quantile(paired[1][:,2]-4*paired[0][:,2],[.025,.975]),flush=True)
 
 
 if __name__=="__main__":
