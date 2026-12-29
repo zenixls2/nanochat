@@ -99,3 +99,21 @@ eight shifted products, independently of dense weight assembly. Seed,
 data order, optimizer, 122,144 FP32 weights and 48,000-step endpoint
 are unchanged. No auxiliary data. Retain the original linear decoder
 and single signed phase kernel per layer.
+
+### R109 results
+
+SHA256 `328d8a2933a81c99cb08fa23d8262d3c8053b46ba9fbc54a43ff3ba0f5f6037d`.
+589.94 training seconds, sampled peak RSS 407.8 MiB. Training and
+separate reloaded audit passed their integrity checks. R109 2.103137
+vs LT 2.101276: +0.001861 [−0.003279,0.006843], 22/45 blocks improved.
+The point estimate misses both 2.103 and LT. Phase removal increases
+BPB by 0.177653 [0.160237,0.198877]. FP64 comparison on 512 positions:
+max TV 4.022e-6, zero argmax changes. Unrestricted R87 zero for both;
+four-choice R109 464 vs LT 494 out of 2048.
+
+## R110: learning rate only
+
+Train R109 from the same initialization on the same 48,000 batches.
+Given the original base schedule η, replace 0.5η by 0.32η(0.3+70η).
+Peak 0.0032, final 0.000118615. This changes warmup, peak and decay
+together. Score the final reloaded weights only for acceptance.

@@ -85,7 +85,14 @@ def precision(p,x,multi=False):
     print("FP64 grouped max TV",tv,"argmax changes",(ref.argmax(-1)!=pr.argmax(-1)).sum(),flush=True)
 
 
-def check(multi=False):
+def check(multi=False,cool=False):
+    if cool:
+        from nanochat.cfn_grouped import rate
+        from nanochat.srn_backprop import schedule
+        rates=np.array([rate(schedule(i),True) for i in range(1,48001)])
+        assert rates.min()>0 and rates.argmax()==511 and np.isclose(rates.max(),.0032)
+        assert np.all(np.diff(rates[511:])<0) and .000118<rates[-1]<.00012
+        print("PASS R110 schedule peak/end",rates.max(),rates[-1],flush=True)
     p=initial()
     assert sum(v.size for v in p.values())==122144
     assert all(v.dtype==mx.float32 for v in p.values())
@@ -110,7 +117,7 @@ def check(multi=False):
     for k in p:
         compare(g[k],h[k],8e-6,3e-3)
         assert mx.abs(g[k]).max().item()>0,k
-    print("PASS",{"cyclic":"R109",True:"R108",False:"R107"}[multi],"causal scan, phase intervention, gradients; learned 122144 expanded",
+    print("PASS","R110" if cool else {"cyclic":"R109",True:"R108",False:"R107"}[multi],"causal scan, phase intervention, gradients; learned 122144 expanded",
           sum(v.size for v in z.values()),flush=True)
 
 
@@ -121,6 +128,7 @@ def measure(p,*args,multi=False):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi={"r107":False,"r108":True,"r109":"cyclic"}[out.name]
-    train(data,out,lambda:Grouped(multi),lambda:check(multi),48000,
+    multi={"r107":False,"r108":True,"r109":"cyclic","r110":"cyclic"}[out.name]
+    cool=out.name=="r110"
+    train(data,out,lambda:Grouped(multi,cool),lambda:check(multi,cool),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)

@@ -66,9 +66,14 @@ def objective(p,x,y,multi=False):
     return loss(expand(p,multi),x,y)
 
 
+def rate(lr,cool):
+    return .32*lr*(.3+70*lr) if cool else .5*lr
+
+
 class Grouped:
-    def __init__(self,multi=False):
+    def __init__(self,multi=False,cool=False):
         self.multi=multi
+        self.cool=cool
         self.params=initial()
         self.m={k:mx.zeros_like(v) for k,v in self.params.items()}
         self.v=self.m.copy()
@@ -77,5 +82,5 @@ class Grouped:
         @mx.compile
         def step(p,m,v,x,unused,y,lr,c1,c2):
             l,g=mx.value_and_grad(lambda w:objective(w,x,y,self.multi))(p)
-            return l,*adam_update(p,m,v,g,.5*lr,c1,c2)
+            return l,*adam_update(p,m,v,g,rate(lr,self.cool),c1,c2)
         return step
