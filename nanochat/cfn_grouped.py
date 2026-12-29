@@ -27,6 +27,15 @@ def initial(multi=False):
 
 
 def expand(p,multi=False,*,dense=False):
+    if multi=="metal":
+        if dense:
+            return expand(p,"walsh")
+        from .cfn_walsh_metal import expand_fast
+        z=expand_fast(p)
+        z["decoder"]=p["E"]
+        for k in ("out","other"):
+            z[k]=z[k]@p["Eproj"].T
+        return z
     # Assemble block diagonals once per update; residual coordinates stay fixed.
     def diag(a):
         g,i,j=a.shape
@@ -84,6 +93,10 @@ def objective(p,x,y,multi=False):
 
 
 def rate(lr,cool):
+    if cool=="higher":
+        return .38*lr*(.3+70*lr)
+    if cool=="lower":
+        return .28*lr*(.3+70*lr)
     return .32*lr*(.3+70*lr) if cool else .5*lr
 
 

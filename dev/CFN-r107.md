@@ -291,3 +291,36 @@ prefixes, loss and all gradients against MLX before timing. Use only the
 first 64 training batches, restarting Adam for each arm each round.
 Exclude one warmup per arm and alternate order over six paired rounds.
 No validation score or persistent training state from these measurements.
+
+## R117–120 results
+
+Six paired rounds gave median update times 12.385→11.498 ms for R115
+and 11.136→10.477 ms for R117. The Metal path won every pair. R118–120
+use R115 shapes and initialization, Metal expansion and rank-40 output
+reassociation. Only Adam scale changes among these three.
+
+|Run|Peak LR|Training s|Sampled RSS MiB|Reloaded BPB|Delta vs LT, paired 95% interval|FP64 max TV|
+|---|---:|---:|---:|---:|---|---:|
+|117|.0032|541.36|408.8|2.103055088|+.001780 [−.003517,.007363]|3.737e−6|
+|118|.0028|538.30|409.4|2.106820870|+.005545 [−.000600,.012481]|3.060e−6|
+|119|.0038|535.89|409.1|2.097480662|−.003795 [−.009928,.002965]|5.140e−6|
+|120|.0032|534.74|409.4|2.097929821|−.003346 [−.008933,.002529]|3.814e−6|
+
+R120 matched R115's schedule, saving 49.25 training seconds but costing
+0.002161 BPB. Reassociation and gradient reduction order can change the
+FP32 training trajectory; this comparison cannot separate their effects.
+Retain R115 for quality. R119 and R120 beat LT's recorded 538.005 s and
+2.101276 point estimates. Single-run timings, reused development windows
+and intervals crossing zero preclude a robust superiority claim.
+
+Each training run, frozen audit and the timing job passed its own guard
+and path-specific checks. No top-1 changes in the first 512 FP64 comparisons
+per run. All four scored 0/2048 unrestricted R87. Logs in `H22/r22`:
+`walshmetal.log`, `r{117,118,119,120}{,audit}.log`. Endpoint SHA-256:
+
+```
+117 09a5fa7a85e965338df9bcec5456d0a55902ce43ae0049f36d17b3ebfc6990f2
+118 16159968f290306d9ab69e8b1be9954413dcc051d7bde7aac41e65c2e5a3a85e
+119 69961cc1abe6b0c7ae723c0f9faa1f66f0698ad13304e1209b0cde08000f051c
+120 32f70183b1f9967e8d97ea0b172cef9a39ac977f6abb30d3df02efd8a447a6c7
+```

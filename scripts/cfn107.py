@@ -20,7 +20,7 @@ def oracle(params,x,multi=False):
     def mul(a,k,n=0):
         for _ in range(n):
             a=a.reshape(*a.shape[:2],12,8).swapaxes(-1,-2)
-        if multi in ("walsh","compact"):
+        if multi in ("walsh","compact","metal"):
             h=np.ones((1,1))
             for _ in range(3):
                 h=np.block([[h,h],[h,-h]])
@@ -103,9 +103,10 @@ def check(multi=False,cool=False,adamw=False):
     if cool:
         from nanochat.cfn_grouped import rate
         from nanochat.srn_backprop import schedule
-        rates=np.array([rate(schedule(i),True) for i in range(1,48001)])
-        assert rates.min()>0 and rates.argmax()==511 and np.isclose(rates.max(),.0032)
-        assert np.all(np.diff(rates[511:])<0) and .000118<rates[-1]<.00012
+        rates=np.array([rate(schedule(i),cool) for i in range(1,48001)])
+        scale={"lower":.875,"higher":1.1875}.get(cool,1.)
+        assert rates.min()>0 and rates.argmax()==511 and np.isclose(rates.max(),.0032*scale)
+        assert np.all(np.diff(rates[511:])<0) and .000118*scale<rates[-1]<.00012*scale
         print("PASS schedule peak/end",rates.max(),rates[-1],flush=True)
     p=initial(multi)
     assert sum(v.size for v in p.values())==122144
@@ -129,14 +130,21 @@ def check(multi=False,cool=False,adamw=False):
     precision(p,x,multi)
     z=expand(p,multi)
     pr=predict(z,x)
-    if multi in ("walsh","compact"):
+    if multi in ("walsh","compact","metal"):
         direct=expand(p,multi,dense=True)
         for k,v in p.items():
             if v.ndim==3:
                 compare(mx.sum(direct[k]**2),mx.sum(v**2),1e-5,2e-6)
-        if multi=="compact":
+        if multi in ("compact","metal"):
             compare(pr,predict(direct,x),5e-6,1e-4)
-            assert z["decoder"].shape==(1024,48) and z["out"].shape==(96,48)
+            rank=40 if multi=="metal" else 48
+            assert z["decoder"].shape==(1024,rank) and z["out"].shape==(96,rank)
+            if multi=="metal":
+                from nanochat.cfn_walsh_metal import expand_fast
+                actual=expand_fast(p)
+                for k,v in direct.items():
+                    compare(actual[k],v,1e-7,1e-6)
+                print("PASS Metal Walsh maps vs MLX",flush=True)
             print("PASS factorized logits vs dense tied decoder",flush=True)
         print("PASS Walsh expansion preserves squared norms",flush=True)
     if multi=="local":
@@ -157,7 +165,11 @@ def check(multi=False,cool=False,adamw=False):
     for k in p:
         compare(g[k],h[k],8e-6,3e-3)
         assert mx.abs(g[k]).max().item()>0,k
-    name={"compact":"R117","walsh":"R115","local":"R114","heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
+    name={"metal":"R118","compact":"R117","walsh":"R115","local":"R114","heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
+    if cool=="higher":
+        name="R119"
+    if multi=="metal" and cool is True:
+        name="R120"
     print("PASS","R113" if adamw else name,"causal scan, phase intervention, gradients; learned 122144 expanded",
           sum(v.size for v in z.values()),flush=True)
 
@@ -168,6 +180,12 @@ def measure(p,*args,multi=False):
 
 
 def config(name):
+    if name=="r120":
+        return "metal",True,False
+    if name=="r119":
+        return "metal","higher",False
+    if name=="r118":
+        return "metal","lower",False
     mode={"r107":False,"r108":True,"r109":"cyclic","r110":"cyclic","r111":"lift",
           "r112":"heads","r113":"cyclic","r114":"local","r115":"walsh","r117":"compact"}[name]
     return mode,name in ("r110","r111","r112","r113","r114","r115","r117"),name=="r113"
