@@ -54,3 +54,44 @@ group one sequence at a time. Test ties, choice indices and out-of-choice
 winners. Bootstrap the same draw indices at both noise scales. Under
 linear response `C12(2ε) = 4 C12(ε)`; report a paired interval for the
 residual. The contrast variance is `C11 + C22 - 2 C12`.
+
+## Results (2026-12-30)
+
+All three guarded jobs (`r104full`, `r104joint`, `r104nnft`) exited 0
+after separate integrity gates. The general gate is supplemented by
+source pins and CFN-specific causal, scan and gradient checks. The joint
+path checked graph exclusions, token boundaries, shifted loss, suffix and
+label interventions, scoring controls and exact weight replay. No MATH-500.
+
+* Language endpoint `379aee8fa08aa5839956abbb39a9da61166b1be6c1ba828a8ce87888c1fc74f8`:
+  98,304,000 targets in 519.45 training seconds, 527.4 MiB sampled peak RSS,
+  1.9014043816100332 BPB.
+* Joint endpoint `79ee3a813746af223c76c075c60c40e4ec8d57b7660486c812c1f812ee87e3db`:
+  3,145,728 replay targets and 49,152 supervised graph examples added.
+  **1.898048316754373 BPB** on 103,680 tokens / 262,007 bytes;
+  **428/2048 unrestricted, 1/512 strict**. Four-choice: 996 and 8.
+  Cropped R87 hits by hop: 158,124,76,70; groups: 0,1,0,0.
+  Changed wording with new draws: 67,101,50,55 (273 total), zero groups.
+  The same grammar and isomorphic graphs occur in training. One success
+  cannot establish reliable two-hop reasoning or rule out chance.
+
+First passing group (zero-based 142), single-prefix replay:
+
+```text
+P>Z;L>G;O>W;H>L;Z>A; From P after 2 steps: predicted A gold A p 0.26909885
+E>S;J>F;V>Q;Y>J;S>R; From E after 2 steps: predicted R gold R p 0.20724791
+P>Z;L>G;O>T;H>L;Z>A; From P after 2 steps: predicted A gold A p 0.325924
+P>Z;L>A;O>W;H>L;Z>G; From P after 2 steps: predicted G gold G p 0.25239283
+```
+
+NNFT on the joint endpoint, 1024 paired draws, 1000 bootstrap resamples:
+
+| ε | C11 | C22 | C12 | K1122 (95% interval) | contrast variance |
+|---|---:|---:|---:|---:|---:|
+| .002 | 6.49790e-4 | 6.61306e-4 | 6.49729e-4 | 2.79870e-8 [−8.06861e-8, 1.35037e-7] | 1.16364e-5 |
+| .004 | 2.60195e-3 | 2.64484e-3 | 2.60013e-3 | 4.79843e-7 [−1.26126e-6, 2.20758e-6] | 4.65244e-5 |
+
+The paired covariance residual interval [−1.53337e-6, 4.11287e-6]
+includes zero, consistent with local linear response. Neither connected
+four-point estimate excludes zero. History changed sensitivity on this
+prefix pair; intervals cover only perturbations around this checkpoint.
