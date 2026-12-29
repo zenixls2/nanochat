@@ -267,3 +267,27 @@ changes, BPB delta −3.391e−8 (roundoff). All seven greedy continuations
 matched for 24 tokens. On the first 512 positions only, dense vs cached
 mean TV to the FP64 oracle was 6.593e−7 vs 5.780e−7; maximum 3.152e−6
 vs 2.402e−6. Longer contexts remain unverified.
+
+## R117: training cost and vocabulary rank
+
+R116 remains a proposal. R117 uses R115's Walsh maps and Adam schedule.
+Reduce per-group FFN width 48→40 in all four blocks, freeing 9,216
+parameters. Increase tied embedding rank 40→48 (8,960 parameters) and
+learn 256 base-token biases. Keep 122,144 FP32 parameters and 96 hidden
+channels. With E=AB, compute each head's logits as `(h (W Bᵀ)) Aᵀ`.
+This halves the inner dimension of both large vocabulary products.
+Reference predictions and gradients still use the fully assembled E.
+Same training stream and 48,000-update endpoint. Compare against R115
+on both training seconds and reloaded BPB. This combined experiment
+cannot isolate the effect of rank from the FFN, bias or initialization.
+
+### Separate Metal timing protocol
+
+Each compact Walsh coefficient occurs in eight distinct output positions.
+One Metal thread writes these eight destinations including row shuffles
+and GLU or phase column permutations. Its reverse pass gathers eight
+signed gradients without atomics. Check the maps, probabilities, causal
+prefixes, loss and all gradients against MLX before timing. Use only the
+first 64 training batches, restarting Adam for each arm each round.
+Exclude one warmup per arm and alternate order over six paired rounds.
+No validation score or persistent training state from these measurements.
