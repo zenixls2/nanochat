@@ -26,6 +26,13 @@ def initial():
 
 def read(z,bias,mode):
     q,k,dt,offset,v=mx.split(z,[16,32,48,64],-1)
+    if bias.ndim==2:
+        b,t,_=z.shape
+        heads=bias.shape[0]
+        def split(a):
+            return a.reshape(b,t,heads,-1).swapaxes(1,2).reshape(b*heads,t,-1)
+        q,k,dt,offset,v=map(split,(q,k,dt,offset,v))
+        bias=mx.broadcast_to(bias[None],(b,*bias.shape)).reshape(b*heads,1,-1)
     k=mx.sigmoid(k)
     q=mx.softmax(q,axis=-1)*mx.rsqrt(1+mx.cumsum(k*k,1))
     theta=mx.cumsum(3.12*mx.sigmoid(dt+bias),1)
@@ -35,8 +42,12 @@ def read(z,bias,mode):
     a=mx.concatenate([q*mx.cos(phi),q*mx.sin(phi)],-1)
     b=mx.concatenate([k*mx.cos(theta),k*mx.sin(theta)],-1)
     if mode=="scan":
-        return (a[...,None]*mx.cumsum(b[...,None]*v[:,:,None,:],axis=1)).sum(-2)
-    return mx.tril(a@b.swapaxes(-1,-2))@v
+        result=(a[...,None]*mx.cumsum(b[...,None]*v[:,:,None,:],axis=1)).sum(-2)
+    else:
+        result=mx.tril(a@b.swapaxes(-1,-2))@v
+    if bias.ndim==3:
+        return result.reshape(z.shape[0],heads,t,-1).swapaxes(1,2).reshape(z.shape[0],t,-1)
+    return result
 
 
 def heads(p,x,mode="phase"):
@@ -55,7 +66,7 @@ def heads(p,x,mode="phase"):
         h=h+ffn(p,h,s)
     f=norm(h)
     ab=.0001+.9998*mx.sigmoid(f@p["route"])
-    z=mx.stack([local@p["out"],f@p["other"]],-2)@p["E"].T
+    z=mx.stack([local@p["out"],f@p["other"]],-2)@p.get("decoder",p["E"]).T
     return ab,z+p["gate"][x.T%16][...,None,:]
 
 

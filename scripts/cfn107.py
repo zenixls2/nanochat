@@ -8,7 +8,7 @@ from scripts.cfn105_train import shared,train,score,shifted,compare,predict
 from nanochat.cfn_grouped import Grouped,initial,expand,objective
 
 
-def oracle(params,x):
+def oracle(params,x,multi=False):
     p={k:np.asarray(v,dtype=np.float64) for k,v in params.items()}
     def soft(a):
         e=np.exp(a-a.max(-1,keepdims=True))
@@ -20,6 +20,9 @@ def oracle(params,x):
     def mul(a,k,n=0):
         for _ in range(n):
             a=a.reshape(*a.shape[:2],12,8).swapaxes(-1,-2)
+        if multi and k.startswith("glu"):
+            h=np.array([[(-1)**((i&j).bit_count()) for j in range(8)] for i in range(8)])
+            a=(h@a.reshape(*a.shape[:2],8,12))/np.sqrt(8)
         return np.einsum("btgi,gij->btgj",a.reshape(*a.shape[:2],8,-1),p[k])
     def lag(a):
         return np.roll(a,1,1)*(np.arange(a.shape[1])>0)[None,:,None]
@@ -34,12 +37,16 @@ def oracle(params,x):
                 h[:,6-j:]+=u[:,:t-6+j]*p["near"][j]
         else:
             q,k,dt,o,v=[a.reshape(b,t,-1) for a in np.split(mul(u,"src"+s,i),[2,4,6,8],-1)]
-            k=sig(k)
-            q=soft(q)/np.sqrt(1+np.cumsum(k*k,1))
-            theta=np.cumsum(3.12*sig(dt+p["clock"+s]),1)
-            phi=theta+3.14159265*np.tanh(o)
-            kernel=np.tril((q[:,:,None]*k[:,None]*np.cos(phi[:,:,None]-theta[:,None])).sum(-1))
-            h=h+mul(kernel@v,"read"+s).reshape(b,t,d)
+            chunks=[]
+            for qq,kk,delta,off,val,bias in zip(*[np.split(a,4 if multi else 1,-1)
+                    for a in (q,k,dt,o,v,p["clock"+s])]):
+                kk=sig(kk)
+                qq=soft(qq)/np.sqrt(1+np.cumsum(kk*kk,1))
+                theta=np.cumsum(3.12*sig(delta+bias),1)
+                phi=theta+3.14159265*np.tanh(off)
+                kernel=np.tril((qq[:,:,None]*kk[:,None]*np.cos(phi[:,:,None]-theta[:,None])).sum(-1))
+                chunks.append(kernel@val)
+            h=h+mul(np.concatenate(chunks,-1),"read"+s).reshape(b,t,d)
         a,c=np.split(mul(norm(h),"glu"+s,i),2,-1)
         h=h+mul(a*sig(a)*c,"down"+s).reshape(b,t,d)
         if i==0:
@@ -47,6 +54,8 @@ def oracle(params,x):
     f=norm(h)
     ab=.0001+.9998*sig(f@p["route"])
     bias=(p["gate"]@p["gateproj"])[x%16]
+    if multi:
+        e=e+.15*(e**2-(e**2).mean(0))/np.sqrt((e**2).mean(0)+1e-6)
     n,r=[soft(mul(a,k).reshape(b,t,d)@e.T+bias) for a,k in [(local,"out"),(f,"other")]]
     u=.5
     result=[]
@@ -64,15 +73,15 @@ def fixture():
     return shifted(torch.randint(1015,(2,64),generator=torch.Generator().manual_seed(107)))
 
 
-def precision(p,x):
-    ref=oracle(p,np.asarray(x.T))
-    pr=np.asarray(predict(expand(p),x))
+def precision(p,x,multi=False):
+    ref=oracle(p,np.asarray(x.T),multi)
+    pr=np.asarray(predict(expand(p,multi),x))
     tv=.5*np.abs(ref-pr).sum(-1).max()
     assert tv<1e-4,tv
     print("FP64 grouped max TV",tv,"argmax changes",(ref.argmax(-1)!=pr.argmax(-1)).sum(),flush=True)
 
 
-def check():
+def check(multi=False):
     p=initial()
     assert sum(v.size for v in p.values())==122144
     assert all(v.dtype==mx.float32 for v in p.values())
@@ -80,8 +89,8 @@ def check():
     for k in ("out","other","gateproj"):
         p[k]=.12*mx.random.normal(p[k].shape)
     x,_,y=fixture()
-    precision(p,x)
-    z=expand(p)
+    precision(p,x,multi)
+    z=expand(p,multi)
     pr=predict(z,x)
     compare(pr.sum(-1),mx.ones_like(pr[...,0]),6e-6,0)
     compare(pr,predict(z,x,"scan"),5e-6,1e-4)
@@ -90,22 +99,25 @@ def check():
         alt=mx.concatenate([x[:cut],(x[cut:]+47)%1015])
         compare(pr[:,:cut],predict(z,alt)[:,:cut],5e-6,0)
     def ref(w):
-        return -mx.log(mx.take_along_axis(predict(expand(w),x,"scan"),y.T[...,None],-1)).mean()
-    a,g=mx.value_and_grad(objective)(p,x,y)
+        return -mx.log(mx.take_along_axis(predict(expand(w,multi),x,"scan"),y.T[...,None],-1)).mean()
+    a,g=mx.value_and_grad(lambda w:objective(w,x,y,multi))(p)
     b,h=mx.value_and_grad(ref)(p)
     compare(a,b,2e-5,0)
     for k in p:
         compare(g[k],h[k],8e-6,3e-3)
         assert mx.abs(g[k]).max().item()>0,k
-    print("PASS R107 causal scan, phase intervention, gradients; learned 122144 expanded",
+    print("PASS","R108" if multi else "R107","causal scan, phase intervention, gradients; learned 122144 expanded",
           sum(v.size for v in z.values()),flush=True)
 
 
-def measure(p,*args):
-    precision(p,fixture()[0])
-    return score(expand(p),*args)
+def measure(p,*args,multi=False):
+    precision(p,fixture()[0],multi)
+    return score(expand(p,multi),*args)
 
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    train(data,out,Grouped,check,48000,measure,prepare_data=shared)
+    assert out.name in ("r107","r108")
+    multi=out.name=="r108"
+    train(data,out,lambda:Grouped(multi),lambda:check(multi),48000,
+          lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)

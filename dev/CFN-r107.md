@@ -37,3 +37,28 @@ For paired evaluation use 45 contiguous blocks of 36 windows and
 10,000 bootstrap draws, preserving the byte denominator. This interval
 measures sampling variation on this corpus only. Also report R87 and
 frozen phase removal separately.
+
+## Results
+
+Training and the separate frozen audit each passed the guarded suite
+and dedicated checks. SHA256 `8db0cb79c5ae3c1f379e44d2d9f3ef440d3b3956e67d06358d006d2da296d8c0`.
+618.15 training seconds, 406.7 MiB sampled peak RSS. R107 2.120023,
+LT 2.101276, delta +0.018747 [0.012945,0.024676]. R107 wins 8/45
+blocks. Removing phase increases BPB by 1.025980 [0.972526,1.084505];
+this intervention also alters kernel magnitude and sign. On 512 held-out
+positions the FP64 check has max TV 2.24413e-6 and zero argmax changes.
+Both models have zero unrestricted R87 hits (four-choice: 536 and 494).
+
+## R108 follow-up
+
+Same initialization, 122,144 scalars, optimizer and final-step protocol.
+Replace one shared temporal weighting with four independent signed
+phase kernels of four frequencies each, acting on 24 values each.
+Use an orthonormal 8-group Walsh-Hadamard transform before grouped
+SwiGLUs so each group sees a mixture from all groups. Lift only the
+decoder to `E + .15 (E² - m) / sqrt(m + 1e-6)` where `m` is the
+column mean of E². For E=AB the quadratic terms use at most 820
+distinct degree-two monomials on 40 input features. This permits a
+96-dimensional decoder column space without adding independent weights.
+The expanded dictionary has 785,104 elements. Changes are bundled;
+frozen interventions only measure dependence at the trained endpoint.

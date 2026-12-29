@@ -23,7 +23,7 @@ def initial():
     return p
 
 
-def expand(p):
+def expand(p,multi=False):
     # Assemble block diagonals once per update; residual coordinates stay fixed.
     def diag(a):
         g,i,j=a.shape
@@ -34,26 +34,36 @@ def expand(p):
         return a
     z=dict(E=p["E"]@p["Eproj"],gate=p["gate"]@p["gateproj"],near=p["near"],
            route=p["route"],out=diag(p["out"]),other=diag(p["other"]))
+    if multi:
+        e=z["E"]
+        sq=e*e
+        mean=sq.mean(0)
+        z["decoder"]=e+.15*(sq-mean)*mx.rsqrt(mean+1e-6)
+        h=np.array([[1]],dtype="f")
+        for _ in range(3):
+            h=np.block([[h,h],[h,-h]])
+        rotate=mx.array(np.kron(h,np.eye(12,dtype="f"))*(8**-.5))
     for i,s in enumerate("0123"):
         z["lag"+s]=shuffle(diag(p["lag"+s]),i)
         up=diag(p["glu"+s]).reshape(96,8,2,48).swapaxes(1,2).reshape(96,768)
-        z["glu"+s]=shuffle(up,i)
+        z["glu"+s]=shuffle(rotate@up if multi else up,i)
         z["down"+s]=diag(p["down"+s])
         if i:
             src=diag(p["src"+s]).reshape(96,8,20)
             z["src"+s]=shuffle(mx.concatenate([a.reshape(96,-1)
                 for a in mx.split(src,[2,4,6,8],-1)],-1),i)
             z["read"+s]=diag(p["read"+s])
-            z["clock"+s]=p["clock"+s]
+            z["clock"+s]=p["clock"+s].reshape(4,4) if multi else p["clock"+s]
     return z
 
 
-def objective(p,x,y):
-    return loss(expand(p),x,y)
+def objective(p,x,y,multi=False):
+    return loss(expand(p,multi),x,y)
 
 
 class Grouped:
-    def __init__(self):
+    def __init__(self,multi=False):
+        self.multi=multi
         self.params=initial()
         self.m={k:mx.zeros_like(v) for k,v in self.params.items()}
         self.v=self.m.copy()
@@ -61,6 +71,6 @@ class Grouped:
     def build(self,depth):
         @mx.compile
         def step(p,m,v,x,unused,y,lr,c1,c2):
-            l,g=mx.value_and_grad(objective)(p,x,y)
+            l,g=mx.value_and_grad(lambda w:objective(w,x,y,self.multi))(p)
             return l,*adam_update(p,m,v,g,.5*lr,c1,c2)
         return step
