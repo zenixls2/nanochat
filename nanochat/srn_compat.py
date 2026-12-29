@@ -40,7 +40,7 @@ def independent(b):
     return mx.stack([(1-x)*(1-y),(1-x)*y,x*(1-y),x*y],-1)
 
 
-def forward(p,x,mode="metal",trace=None,*,audit="base",transitions=None):
+def forward(p,x,mode="metal",trace=None,*,audit="base",transitions=None,cache_state=None):
     assert mode in ("metal","ref","product","uniform")
     assert audit in ("base","read","carry","both","last","skip")
     history = None
@@ -51,8 +51,12 @@ def forward(p,x,mode="metal",trace=None,*,audit="base",transitions=None):
         b = mx.softmax(norm(h)@p["init_b"],-1)
         if mode=="product":
             b = independent(b)
+        if cache_state is not None:
+            assert audit=="base" and mode in ("metal","ref")
+            history,old = cache_state.restore(p,t)
         if history is not None:
-            old = mx.softmax(norm(merge(history[0]))@p["decoder"],-1)
+            if cache_state is None or old is None:
+                old = mx.softmax(norm(merge(history[0]))@p["decoder"],-1)
             if mode=="uniform":
                 old = mx.full(old.shape,.25)
             if mode=="product":
@@ -65,6 +69,8 @@ def forward(p,x,mode="metal",trace=None,*,audit="base",transitions=None):
             r = norm(h)*p["gain"+s]
             q,k,v = mx.split(r@p["memory"+s],3,-1)
             q,k,v = rotate(split(q),t),rotate(split(k),t),split(v)
+            if i==4 and cache_state is not None:
+                cache_state.commit(p,t,h,b,k,v)
             query = independent(b) if i==3 and audit in ("read","both") else b
             kh,vh,c = k,v,query
             if history is not None:
@@ -92,7 +98,7 @@ def forward(p,x,mode="metal",trace=None,*,audit="base",transitions=None):
                     b = independent(b)
                 if mode=="product":
                     b = independent(b)
-        history = kh,vh
+        history = (kh,vh) if cache_state is None else None
         rows.append(h)
     h = norm(mx.concatenate(rows,1))
     r = mx.sigmoid(h@p["route"])
