@@ -76,3 +76,32 @@ log-softmax kernel is reused. The two-state temporal filter replaces R102's
 four latent states across rounds; four frequencies are not four hypotheses.
 All state claims concern observed histories. Unobserved future tokens can
 create distinct neural states that cannot be merged by this filter alone.
+
+## Guarded run and frozen audit
+
+120,384 parameters, 48,000 Adam updates, 98,304,000 targets. Initial
+3.957146, final 2.146370 BPB on the reused 262,007-byte shard 6542 slice.
+Training intervals total 332.72 s (295.5k targets/s, excluding data prep,
+validation and restarts), sampled peak RSS 520.2 MiB. R102 measured
+834.67 s and 2.138129 BPB. Hardware conditions were not controlled across
+runs. Final `r103full/exits.npz` SHA-256:
+`a190d9842e51760cbde8b9db30119dd4461709b0638ca879024377795735b7f4`.
+
+| Frozen intervention | BPB | Paired change, 95% adjacent-block bootstrap |
+|---|---:|---:|
+| Automatic | 2.146370 | — |
+| Force N | 5.132739 | +2.98637 [2.91342,3.06695] |
+| Force F | 2.656437 | +0.51007 [0.48678,0.53423] |
+| Zero phase and offset | 2.149100 | +0.00273 [0.00209,0.00344] |
+| Reset previous posterior to 1/2 | 2.188726 | +0.04236 [0.03998,0.04484] |
+| Equal expert weights | 2.302644 | +0.15627 [0.15263,0.16006] |
+
+Mean F prior 0.77044. These are jointly specialized heads; forcing a head
+does not estimate standalone retraining. Automatic R87 four-choice accuracy
+489/2048, strict 0/512 groups, unrestricted 0/2048. No evidence that the
+clocks replaced adaptive multi-hop reasoning. Stream widths 1, 13 and 16
+passed force/return replay. A concatenated 4096-input numerical stress
+test comparing 16 vs 64 rebasing intervals at common boundaries gave
+maximum TV 1.595e-6; neither is an exact oracle or long-context quality test.
+Fresh weights-only gates, data and checkpoint hashes, suffix interventions,
+explicit dense gradients and scoped streaming checks passed.
