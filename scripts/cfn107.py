@@ -20,6 +20,14 @@ def oracle(params,x,multi=False):
     def mul(a,k,n=0):
         for _ in range(n):
             a=a.reshape(*a.shape[:2],12,8).swapaxes(-1,-2)
+        if multi=="walsh":
+            h=np.ones((1,1))
+            for _ in range(3):
+                h=np.block([[h,h],[h,-h]])
+            groups=a.reshape(*a.shape[:2],8,-1)
+            return sum((np.roll(groups,r,axis=2)@p[k][r])*
+                       h[(np.arange(8)-r)%8,np.arange(8)][:,None]
+                       for r in range(8))/np.sqrt(8)
         if multi in ("cyclic","lift","heads","local"):
             xg=a.reshape(*a.shape[:2],8,-1)
             extended=np.concatenate([-xg,xg],axis=2)
@@ -117,6 +125,11 @@ def check(multi=False,cool=False,adamw=False):
     precision(p,x,multi)
     z=expand(p,multi)
     pr=predict(z,x)
+    if multi=="walsh":
+        for k,v in p.items():
+            if v.ndim==3:
+                compare(mx.sum(z[k]**2),mx.sum(v**2),1e-5,2e-6)
+        print("PASS Walsh expansion preserves squared norms",flush=True)
     if multi=="local":
         zero=dict(z,local_gate=mx.zeros_like(z["local_gate"]))
         assert mx.max(mx.abs(pr-predict(zero,x))).item()>1e-7
@@ -135,7 +148,7 @@ def check(multi=False,cool=False,adamw=False):
     for k in p:
         compare(g[k],h[k],8e-6,3e-3)
         assert mx.abs(g[k]).max().item()>0,k
-    name={"local":"R114","heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
+    name={"walsh":"R115","local":"R114","heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
     print("PASS","R113" if adamw else name,"causal scan, phase intervention, gradients; learned 122144 expanded",
           sum(v.size for v in z.values()),flush=True)
 
@@ -147,8 +160,8 @@ def measure(p,*args,multi=False):
 
 def config(name):
     mode={"r107":False,"r108":True,"r109":"cyclic","r110":"cyclic","r111":"lift",
-          "r112":"heads","r113":"cyclic","r114":"local"}[name]
-    return mode,name in ("r110","r111","r112","r113","r114"),name=="r113"
+          "r112":"heads","r113":"cyclic","r114":"local","r115":"walsh"}[name]
+    return mode,name in ("r110","r111","r112","r113","r114","r115"),name=="r113"
 
 
 if __name__=="__main__":

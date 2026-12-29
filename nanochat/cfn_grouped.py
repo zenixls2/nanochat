@@ -27,9 +27,13 @@ def expand(p,multi=False):
     # Assemble block diagonals once per update; residual coordinates stay fixed.
     def diag(a):
         g,i,j=a.shape
-        if multi in ("cyclic","lift","heads","local"):
+        if multi in ("cyclic","lift","heads","local","walsh"):
             delta=np.arange(g)[None,:]-np.arange(g)[:,None]
-            sign=mx.array(np.where(delta<0,-1.,1.).astype("f")/np.float32(g**.5))
+            signs=np.where(delta<0,-1.,1.).astype("f")
+            if multi=="walsh":
+                signs=np.array([[(-1)**((r&c).bit_count()) for c in range(g)]
+                                for r in range(g)],dtype="f")
+            sign=mx.array(signs/np.float32(g**.5))
             blocks=a[mx.array((delta%g).astype("i"))]*sign[:,:,None,None]
             return blocks.swapaxes(1,2).reshape(g*i,g*j)
         return (a[:,:,None,:]*mx.eye(g)[:,None,:,None]).reshape(g*i,g*j)

@@ -194,3 +194,24 @@ now give different biases. Both experts share the result. Compare the
 FP32 factorized product with a separate FP64 sum and precombined `G P`;
 check zeroing G changes predictions on the synthetic fixture. Training
 prechecks passed, including gradients, prefix causality and replay.
+
+### R114 results
+
+SHA256 `8bd3dc121ee1db5008a723f2d58040a6699e44cea9f86953c435588ec8fed822`.
+591.43 training seconds, sampled peak RSS 410.1 MiB. Both integrity
+gates passed. Reloaded BPB 2.102117724, delta vs LT +0.000842
+[−0.003656,0.005472], 25/45 blocks improved. The aggregate still
+trails R110 by 0.000211. FP64 max TV 2.9013e-6 and zero flips over
+512 positions. Removing phase costs 0.578839 BPB. Unrestricted R87
+0/2048, four-choice 529/2048, both zero strict groups.
+
+## R115: Walsh signs on cyclic parameter sharing
+
+Restore R110's bias and replace the wrap sign of block (i,j) by
+`(-1)^popcount(i & j)`. Keep block index `(j-i) mod 8`, normalization
+`1/sqrt(8)`, and the same initialization, optimizer and stream. Each
+coefficient still occurs eight times, preserving squared Frobenius norm
+under expansion. The sign pattern breaks the original negacyclic symmetry
+within individual maps. Orthogonality of the sign rows alone does not
+imply orthogonality of a learned map. Check norms and compare against
+FP64 input rolls with independently constructed Sylvester signs.
