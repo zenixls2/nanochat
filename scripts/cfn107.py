@@ -85,7 +85,7 @@ def precision(p,x,multi=False):
     print("FP64 grouped max TV",tv,"argmax changes",(ref.argmax(-1)!=pr.argmax(-1)).sum(),flush=True)
 
 
-def check(multi=False,cool=False):
+def check(multi=False,cool=False,adamw=False):
     if cool:
         from nanochat.cfn_grouped import rate
         from nanochat.srn_backprop import schedule
@@ -100,6 +100,16 @@ def check(multi=False,cool=False):
     for k in ("out","other","gateproj"):
         p[k]=.12*mx.random.normal(p[k].shape)
     x,_,y=fixture()
+    if adamw:
+        net=Grouped(multi,cool,True)
+        _,new,m,v=net.build(4)(p,net.m,net.v,x,mx.array(0),y,mx.array(.01),mx.array(.1),mx.array(.001))
+        grad=mx.grad(lambda w:objective(w,x,y,multi))(p)
+        for k,w in p.items():
+            compare(m[k],.1*grad[k],2e-6,2e-4)
+            compare(v[k],.001*grad[k]**2,2e-6,2e-4)
+            expected=w*(1-.00032 if w.ndim>=2 else 1)-.0032*(m[k]/.1)/(mx.sqrt(v[k]/.001)+1e-8)
+            compare(new[k],expected,2e-6,2e-5)
+        print("PASS decoupled AdamW and unmodified moments",flush=True)
     precision(p,x,multi)
     z=expand(p,multi)
     pr=predict(z,x)
@@ -118,7 +128,7 @@ def check(multi=False,cool=False):
         compare(g[k],h[k],8e-6,3e-3)
         assert mx.abs(g[k]).max().item()>0,k
     name={"heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
-    print("PASS",name,"causal scan, phase intervention, gradients; learned 122144 expanded",
+    print("PASS","R113" if adamw else name,"causal scan, phase intervention, gradients; learned 122144 expanded",
           sum(v.size for v in z.values()),flush=True)
 
 
@@ -127,9 +137,14 @@ def measure(p,*args,multi=False):
     return score(expand(p,multi),*args)
 
 
+def config(name):
+    mode={"r107":False,"r108":True,"r109":"cyclic","r110":"cyclic","r111":"lift",
+          "r112":"heads","r113":"cyclic"}[name]
+    return mode,name in ("r110","r111","r112","r113"),name=="r113"
+
+
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi={"r107":False,"r108":True,"r109":"cyclic","r110":"cyclic","r111":"lift","r112":"heads"}[out.name]
-    cool=out.name in ("r110","r111","r112")
-    train(data,out,lambda:Grouped(multi,cool),lambda:check(multi,cool),48000,
+    multi,cool,adamw=config(out.name)
+    train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)

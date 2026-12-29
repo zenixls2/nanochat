@@ -71,10 +71,15 @@ def rate(lr,cool):
     return .32*lr*(.3+70*lr) if cool else .5*lr
 
 
+def decay(params,updated,lr):
+    return {k:v-.1*lr*params[k] if v.ndim>=2 else v for k,v in updated.items()}
+
+
 class Grouped:
-    def __init__(self,multi=False,cool=False):
+    def __init__(self,multi=False,cool=False,adamw=False):
         self.multi=multi
         self.cool=cool
+        self.adamw=adamw
         self.params=initial()
         self.m={k:mx.zeros_like(v) for k,v in self.params.items()}
         self.v=self.m.copy()
@@ -83,5 +88,9 @@ class Grouped:
         @mx.compile
         def step(p,m,v,x,unused,y,lr,c1,c2):
             l,g=mx.value_and_grad(lambda w:objective(w,x,y,self.multi))(p)
-            return l,*adam_update(p,m,v,g,rate(lr,self.cool),c1,c2)
+            eta=rate(lr,self.cool)
+            new,first,second=adam_update(p,m,v,g,eta,c1,c2)
+            if self.adamw:
+                new=decay(p,new,eta)
+            return l,new,first,second
         return step

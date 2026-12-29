@@ -154,3 +154,21 @@ each in every field layer. Keep the linear decoder, negacyclic maps,
 initialization, 122,144 FP32 weights, schedule and final-step protocol.
 Test whether separate history selection offsets reduced frequency
 resolution per kernel.
+
+### R112 results
+
+SHA256 `7f928bbb92e2536213005563096bd2c8aad836b720ae7a2844ed214b78dd21e6`.
+632.87 training seconds, 407.6 MiB sampled peak RSS. Independent training
+and audit gates passed. Reloaded BPB 2.104065 vs LT 2.101276, delta
++0.002789 [−0.002769,0.008912], 22/45 blocks improved. Max FP64 TV
+2.755e-6 and zero argmax changes over 512 positions. Removing phase
+costs 0.288233 BPB. Unrestricted R87 0/2048, four-choice 506/2048,
+zero strict groups. Four heads increased training time by 8.3% vs R110.
+
+## R113: decoupled weight decay
+
+Restore R110's single head. Keep the same initialization, training
+stream, schedule and endpoint. Subtract `0.1 η W` from the Adam
+update using the pre-update weight for all tensors of dimension two
+or higher. Exclude the clock vectors. Check both moments against raw
+gradients and the first parameter update against the AdamW equation.
