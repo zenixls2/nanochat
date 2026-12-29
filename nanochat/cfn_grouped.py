@@ -27,7 +27,7 @@ def expand(p,multi=False):
     # Assemble block diagonals once per update; residual coordinates stay fixed.
     def diag(a):
         g,i,j=a.shape
-        if multi=="cyclic":
+        if multi in ("cyclic","lift"):
             delta=np.arange(g)[None,:]-np.arange(g)[:,None]
             sign=mx.array(np.where(delta<0,-1.,1.).astype("f")/np.float32(g**.5))
             blocks=a[mx.array((delta%g).astype("i"))]*sign[:,:,None,None]
@@ -39,11 +39,12 @@ def expand(p,multi=False):
         return a
     z=dict(E=p["E"]@p["Eproj"],gate=p["gate"]@p["gateproj"],near=p["near"],
            route=p["route"],out=diag(p["out"]),other=diag(p["other"]))
-    if multi is True:
+    if multi is True or multi=="lift":
         e=z["E"]
         sq=e*e
         mean=sq.mean(0)
         z["decoder"]=e+.15*(sq-mean)*mx.rsqrt(mean+1e-6)
+    if multi is True:
         h=np.array([[1]],dtype="f")
         for _ in range(3):
             h=np.block([[h,h],[h,-h]])

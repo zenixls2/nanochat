@@ -20,7 +20,7 @@ def oracle(params,x,multi=False):
     def mul(a,k,n=0):
         for _ in range(n):
             a=a.reshape(*a.shape[:2],12,8).swapaxes(-1,-2)
-        if multi=="cyclic":
+        if multi in ("cyclic","lift"):
             xg=a.reshape(*a.shape[:2],8,-1)
             extended=np.concatenate([-xg,xg],axis=2)
             return sum(extended[:,:,8-r:16-r]@p[k][r] for r in range(8))/np.sqrt(8)
@@ -58,7 +58,7 @@ def oracle(params,x,multi=False):
     f=norm(h)
     ab=.0001+.9998*sig(f@p["route"])
     bias=(p["gate"]@p["gateproj"])[x%16]
-    if multi is True:
+    if multi is True or multi=="lift":
         e=e+.15*(e**2-(e**2).mean(0))/np.sqrt((e**2).mean(0)+1e-6)
     n,r=[soft(mul(a,k).reshape(b,t,d)@e.T+bias) for a,k in [(local,"out"),(f,"other")]]
     u=.5
@@ -92,7 +92,7 @@ def check(multi=False,cool=False):
         rates=np.array([rate(schedule(i),True) for i in range(1,48001)])
         assert rates.min()>0 and rates.argmax()==511 and np.isclose(rates.max(),.0032)
         assert np.all(np.diff(rates[511:])<0) and .000118<rates[-1]<.00012
-        print("PASS R110 schedule peak/end",rates.max(),rates[-1],flush=True)
+        print("PASS schedule peak/end",rates.max(),rates[-1],flush=True)
     p=initial()
     assert sum(v.size for v in p.values())==122144
     assert all(v.dtype==mx.float32 for v in p.values())
@@ -117,7 +117,8 @@ def check(multi=False,cool=False):
     for k in p:
         compare(g[k],h[k],8e-6,3e-3)
         assert mx.abs(g[k]).max().item()>0,k
-    print("PASS","R110" if cool else {"cyclic":"R109",True:"R108",False:"R107"}[multi],"causal scan, phase intervention, gradients; learned 122144 expanded",
+    name={"lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
+    print("PASS",name,"causal scan, phase intervention, gradients; learned 122144 expanded",
           sum(v.size for v in z.values()),flush=True)
 
 
@@ -128,7 +129,7 @@ def measure(p,*args,multi=False):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi={"r107":False,"r108":True,"r109":"cyclic","r110":"cyclic"}[out.name]
-    cool=out.name=="r110"
+    multi={"r107":False,"r108":True,"r109":"cyclic","r110":"cyclic","r111":"lift"}[out.name]
+    cool=out.name in ("r110","r111")
     train(data,out,lambda:Grouped(multi,cool),lambda:check(multi,cool),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)

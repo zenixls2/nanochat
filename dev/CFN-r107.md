@@ -117,3 +117,21 @@ Train R109 from the same initialization on the same 48,000 batches.
 Given the original base schedule η, replace 0.5η by 0.32η(0.3+70η).
 Peak 0.0032, final 0.000118615. This changes warmup, peak and decay
 together. Score the final reloaded weights only for acceptance.
+
+### R110 results
+
+SHA256 `885f0d207bcedecff046db4154557c29733ae3fb4f3c5c3f090f23c2606c022b`.
+584.56 training seconds, 406.8 MiB sampled peak RSS. The training and
+audit gates passed separately. Reloaded BPB 2.101906 vs LT 2.101276,
+delta +0.000631 [−0.005626,0.007014], 21/45 blocks improved. Below
+2.103 but still behind LT. Removing phase increases BPB by 0.597695.
+FP64 max TV 2.613e-6, zero argmax changes over 512 positions. R87
+507/2048 and 1/512 strict with four choices; unrestricted 0/2048 and
+0/512 strict. The candidate-only success does not qualify.
+
+## R111: isolate the decoder lift
+
+Repeat R110 from scratch with only R108's quadratic decoder term
+(coefficient 0.15). Keep R110's single phase kernel per layer,
+negacyclic maps, learning rate, initialization and fixed 48,000-step
+endpoint. 122,144 learned FP32 values, 785,104 expanded elements.

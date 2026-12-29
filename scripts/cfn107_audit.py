@@ -18,10 +18,10 @@ def load(data,name,pin,template):
 
 
 def main(data,pin,name="r107"):
-    multi={"r107":False,"r108":True,"r109":"cyclic","r110":"cyclic"}[name]
+    multi={"r107":False,"r108":True,"r109":"cyclic","r110":"cyclic","r111":"lift"}[name]
     torch.set_num_threads(4)
     mx.set_cache_limit(48<<20)
-    cfn.check(multi,name=="r110")
+    cfn.check(multi,name in ("r110","r111"))
     lt.check("lt")
     vocab,choice=outcomes(np.array([[.1,.6,.3],[.4,.4,.2],[.6,.1,.3]]),
                           np.array([[0,1],[1,2],[1,2]]),np.array([1,0,1]))
@@ -43,7 +43,7 @@ def main(data,pin,name="r107"):
     static=evaluate("no phase",lambda a:cfn.predict(z,a,"static"),val,fixture)
     print("no phase minus",name)
     report(static-bits,lengths)
-    if multi is True:
+    if multi is True or multi=="lift":
         for key in ("E","decoder"):
             sv=np.linalg.svd(np.asarray(z[key],dtype=float),compute_uv=False)
             print(key,"rank @1e-5",int((sv>sv[0]*1e-5).sum()),"participation",
