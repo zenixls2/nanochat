@@ -20,7 +20,7 @@ def oracle(params,x,multi=False):
     def mul(a,k,n=0):
         for _ in range(n):
             a=a.reshape(*a.shape[:2],12,8).swapaxes(-1,-2)
-        if multi=="walsh":
+        if multi in ("walsh","compact"):
             h=np.ones((1,1))
             for _ in range(3):
                 h=np.block([[h,h],[h,-h]])
@@ -70,6 +70,8 @@ def oracle(params,x,multi=False):
         bias=pooled@(p["gate"]@p["gateproj"])
     else:
         bias=(p["gate"]@p["gateproj"])[x%16]
+    if multi=="compact":
+        bias[...,:256]+=p["byte_bias"]
     if multi is True or multi=="lift":
         e=e+.15*(e**2-(e**2).mean(0))/np.sqrt((e**2).mean(0)+1e-6)
     n,r=[soft(mul(a,k).reshape(b,t,d)@e.T+bias) for a,k in [(local,"out"),(f,"other")]]
@@ -105,12 +107,14 @@ def check(multi=False,cool=False,adamw=False):
         assert rates.min()>0 and rates.argmax()==511 and np.isclose(rates.max(),.0032)
         assert np.all(np.diff(rates[511:])<0) and .000118<rates[-1]<.00012
         print("PASS schedule peak/end",rates.max(),rates[-1],flush=True)
-    p=initial()
+    p=initial(multi)
     assert sum(v.size for v in p.values())==122144
     assert all(v.dtype==mx.float32 for v in p.values())
     mx.random.seed(107)
     for k in ("out","other","gateproj"):
         p[k]=.12*mx.random.normal(p[k].shape)
+    if multi=="compact":
+        p["byte_bias"]=.1*mx.random.normal((256,))
     x,_,y=fixture()
     if adamw:
         net=Grouped(multi,cool,True)
@@ -125,10 +129,15 @@ def check(multi=False,cool=False,adamw=False):
     precision(p,x,multi)
     z=expand(p,multi)
     pr=predict(z,x)
-    if multi=="walsh":
+    if multi in ("walsh","compact"):
+        direct=expand(p,multi,dense=True)
         for k,v in p.items():
             if v.ndim==3:
-                compare(mx.sum(z[k]**2),mx.sum(v**2),1e-5,2e-6)
+                compare(mx.sum(direct[k]**2),mx.sum(v**2),1e-5,2e-6)
+        if multi=="compact":
+            compare(pr,predict(direct,x),5e-6,1e-4)
+            assert z["decoder"].shape==(1024,48) and z["out"].shape==(96,48)
+            print("PASS factorized logits vs dense tied decoder",flush=True)
         print("PASS Walsh expansion preserves squared norms",flush=True)
     if multi=="local":
         zero=dict(z,local_gate=mx.zeros_like(z["local_gate"]))
@@ -141,14 +150,14 @@ def check(multi=False,cool=False,adamw=False):
         alt=mx.concatenate([x[:cut],(x[cut:]+47)%1015])
         compare(pr[:,:cut],predict(z,alt)[:,:cut],5e-6,0)
     def ref(w):
-        return -mx.log(mx.take_along_axis(predict(expand(w,multi),x,"scan"),y.T[...,None],-1)).mean()
+        return -mx.log(mx.take_along_axis(predict(expand(w,multi,dense=True),x,"scan"),y.T[...,None],-1)).mean()
     a,g=mx.value_and_grad(lambda w:objective(w,x,y,multi))(p)
     b,h=mx.value_and_grad(ref)(p)
     compare(a,b,2e-5,0)
     for k in p:
         compare(g[k],h[k],8e-6,3e-3)
         assert mx.abs(g[k]).max().item()>0,k
-    name={"walsh":"R115","local":"R114","heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
+    name={"compact":"R117","walsh":"R115","local":"R114","heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
     print("PASS","R113" if adamw else name,"causal scan, phase intervention, gradients; learned 122144 expanded",
           sum(v.size for v in z.values()),flush=True)
 
@@ -160,8 +169,8 @@ def measure(p,*args,multi=False):
 
 def config(name):
     mode={"r107":False,"r108":True,"r109":"cyclic","r110":"cyclic","r111":"lift",
-          "r112":"heads","r113":"cyclic","r114":"local","r115":"walsh"}[name]
-    return mode,name in ("r110","r111","r112","r113","r114","r115"),name=="r113"
+          "r112":"heads","r113":"cyclic","r114":"local","r115":"walsh","r117":"compact"}[name]
+    return mode,name in ("r110","r111","r112","r113","r114","r115","r117"),name=="r113"
 
 
 if __name__=="__main__":

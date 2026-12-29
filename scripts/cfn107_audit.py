@@ -26,7 +26,7 @@ def main(data,pin,name="r107"):
     vocab,choice=outcomes(np.array([[.1,.6,.3],[.4,.4,.2],[.6,.1,.3]]),
                           np.array([[0,1],[1,2],[1,2]]),np.array([1,0,1]))
     assert vocab.tolist()==[True,False,False] and choice.all()
-    p=load(data,name,pin,cfn.initial())
+    p=load(data,name,pin,cfn.initial(multi))
     baseline=load(data,"r96lt","8f057e8fb6b50e875efeb69b67917594ff3c48429351bea22ac9d89d11686d4d",
                   lt.model("lt").params)
     val,lengths=validation(data)

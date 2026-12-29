@@ -4,33 +4,36 @@ import mlx.core as mx
 from .cfn_wide import loss,adam_update
 
 
-def initial():
+def initial(multi=False):
     rng=np.random.default_rng(107)
     def w(i,j,s=1.,groups=()):
         return mx.array(rng.normal(0,s/i**.5,(*groups,i,j)).astype("f"))
     def block(i,j,s=1.):
         return w(i,j,s,(8,))
-    p=dict(E=w(1024,40,3.2),Eproj=w(40,96),gate=w(16,5),gateproj=mx.zeros((5,1024)),
+    rank,width=(48,40) if multi=="compact" else (40,48)
+    p=dict(E=w(1024,rank,3.2),Eproj=w(rank,96),gate=w(16,5),gateproj=mx.zeros((5,1024)),
            near=w(5,96,.25),route=w(96,2,.2),out=mx.zeros((8,12,12)),other=mx.zeros((8,12,12)))
     for s in "0123":
         p["lag"+s]=block(12,12,.35)
-        p["glu"+s]=block(12,96)
-        p["down"+s]=block(48,12,.28)
+        p["glu"+s]=block(12,2*width)
+        p["down"+s]=block(width,12,.28)
         if s!="0":
             p["src"+s]=block(12,20,.65)
             p["read"+s]=block(12,12,.22)
             p["clock"+s]=mx.linspace(-4.,1.,16)
+    if multi=="compact":
+        p["byte_bias"]=mx.zeros((256,))
     return p
 
 
-def expand(p,multi=False):
+def expand(p,multi=False,*,dense=False):
     # Assemble block diagonals once per update; residual coordinates stay fixed.
     def diag(a):
         g,i,j=a.shape
-        if multi in ("cyclic","lift","heads","local","walsh"):
+        if multi in ("cyclic","lift","heads","local","walsh","compact"):
             delta=np.arange(g)[None,:]-np.arange(g)[:,None]
             signs=np.where(delta<0,-1.,1.).astype("f")
-            if multi=="walsh":
+            if multi in ("walsh","compact"):
                 signs=np.array([[(-1)**((r&c).bit_count()) for c in range(g)]
                                 for r in range(g)],dtype="f")
             sign=mx.array(signs/np.float32(g**.5))
@@ -43,6 +46,12 @@ def expand(p,multi=False):
         return a
     z=dict(E=p["E"]@p["Eproj"],gate=p["gate"]@p["gateproj"],near=p["near"],
            route=p["route"],out=diag(p["out"]),other=diag(p["other"]))
+    if multi=="compact":
+        z["gate"]=z["gate"]+mx.pad(p["byte_bias"],[(0,768)])
+        if not dense:
+            z["decoder"]=p["E"]
+            for key in ("out","other"):
+                z[key]=z[key]@p["Eproj"].T
     if multi=="local":
         z["local_gate"]=p["gate"]
         z["gate"]=p["gateproj"]
@@ -58,7 +67,7 @@ def expand(p,multi=False):
         rotate=mx.array(np.kron(h,np.eye(12,dtype="f"))*(8**-.5))
     for i,s in enumerate("0123"):
         z["lag"+s]=shuffle(diag(p["lag"+s]),i)
-        up=diag(p["glu"+s]).reshape(96,8,2,48).swapaxes(1,2).reshape(96,768)
+        up=diag(p["glu"+s]).reshape(96,8,2,-1).swapaxes(1,2).reshape(96,-1)
         z["glu"+s]=shuffle(rotate@up if multi is True else up,i)
         z["down"+s]=diag(p["down"+s])
         if i:
@@ -87,7 +96,7 @@ class Grouped:
         self.multi=multi
         self.cool=cool
         self.adamw=adamw
-        self.params=initial()
+        self.params=initial(multi)
         self.m={k:mx.zeros_like(v) for k,v in self.params.items()}
         self.v=self.m.copy()
 
