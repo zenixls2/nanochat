@@ -1,0 +1,90 @@
+"""CFN-R104. Untied phase fields; explicit contraction for short sequences."""
+import mlx.core as mx
+import numpy as np
+from .cfn import norm, ffn, switch, reference, _observed
+from .srn_backprop import adam_update
+
+
+def initial():
+    gen=np.random.default_rng(104)
+    def w(i,j,s=1.):
+        return mx.array(gen.normal(0,s/i**.5,(i,j)).astype("f"))
+    p=dict(E=w(1024,96,3.2),out=mx.zeros((96,96)),other=mx.zeros((96,96)),
+           route=w(96,2,.2),gate=mx.zeros((16,1024)))
+    for s in "0123":
+        p["glu"+s]=w(96,512)
+        p["down"+s]=w(256,96,.28)
+        p["lag"+s]=w(96,96,.35)
+        if s=="0":
+            p["near"]=w(5,96,.25)
+        else:
+            p["src"+s]=w(96,160,.65)
+            p["read"+s]=w(96,96,.22)
+            p["clock"+s]=mx.linspace(-4.,1.,16)
+    return p
+
+
+def read(z,bias,mode):
+    q,k,dt,offset,v=mx.split(z,[16,32,48,64],-1)
+    k=mx.sigmoid(k)
+    q=mx.softmax(q,axis=-1)*mx.rsqrt(1+mx.cumsum(k*k,1))
+    theta=mx.cumsum(3.12*mx.sigmoid(dt+bias),1)
+    phi=theta+3.14159265*mx.tanh(offset)
+    if mode=="static":
+        phi,theta=mx.zeros_like(phi),mx.zeros_like(theta)
+    a=mx.concatenate([q*mx.cos(phi),q*mx.sin(phi)],-1)
+    b=mx.concatenate([k*mx.cos(theta),k*mx.sin(theta)],-1)
+    if mode=="scan":
+        return (a[...,None]*mx.cumsum(b[...,None]*v[:,:,None,:],axis=1)).sum(-2)
+    return mx.tril(a@b.swapaxes(-1,-2))@v
+
+
+def heads(p,x,mode="phase"):
+    h=p["E"][x.T]
+    n=norm(h)
+    w=mx.pad(n,[(0,0),(6,0),(0,0)])
+    h=h+w[:,5:-1]@p["lag0"]
+    for i in range(5):
+        h=h+w[:,i:i+len(x)]*p["near"][i]
+    h=h+ffn(p,h,"0")
+    local=norm(h)
+    for s in "123":
+        u=norm(h)
+        history=read(u@p["src"+s],p["clock"+s],mode)
+        h=h+mx.pad(u[:,:-1],[(0,0),(1,0),(0,0)])@p["lag"+s]+history@p["read"+s]
+        h=h+ffn(p,h,s)
+    f=norm(h)
+    ab=.0001+.9998*mx.sigmoid(f@p["route"])
+    z=mx.stack([local@p["out"],f@p["other"]],-2)@p["E"].T
+    return ab,z+p["gate"][x.T%16][...,None,:]
+
+
+def predict(p,x,mode="phase"):
+    ab,z=heads(p,x,mode)
+    zz=z[:,:-1]
+    ll=mx.take_along_axis(zz,x[1:].T[...,None,None],-1)[...,0]-mx.logsumexp(zz,-1)
+    packed=mx.concatenate([ab,mx.pad(ll,[(0,0),(0,1),(0,0)])],-1)
+    r=reference(packed) if mode=="scan" else switch(packed)[0]
+    pr=mx.softmax(z,-1)
+    return (1-r[...,None])*pr[:,:,0]+r[...,None]*pr[:,:,1]
+
+
+def loss(p,x,y):
+    ab,z=heads(p,x)
+    ll=_observed(z,y.T)[0]
+    r=switch(mx.concatenate([ab,ll],-1))[0]
+    return -mx.logaddexp(mx.log(1-r)+ll[...,0],mx.log(r)+ll[...,1]).mean()
+
+
+class Trainer:
+    def __init__(self):
+        self.params=initial()
+        self.m={k:mx.zeros_like(v) for k,v in self.params.items()}
+        self.v=self.m.copy()
+
+    def build(self,depth):
+        @mx.compile
+        def step(p,m,v,x,unused,y,lr,c1,c2):
+            l,g=mx.value_and_grad(loss)(p,x,y)
+            return l,*adam_update(p,m,v,g,.28*lr,c1,c2)
+        return step
