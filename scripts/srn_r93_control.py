@@ -125,7 +125,7 @@ def check_stream(factory):
     print("PASS R93 stream, Adam state, next input and depth RNG replay",flush=True)
 
 
-def train(data,out,factory=control,precheck=check,steps=48000,score=evaluate):
+def train(data,out,factory=control,precheck=check,steps=48000,score=evaluate,prepare_data=data_for):
     torch.set_num_threads(4)
     mx.set_cache_limit(48<<20)
     assert mx.default_device().type==mx.gpu
@@ -150,7 +150,7 @@ def train(data,out,factory=control,precheck=check,steps=48000,score=evaluate):
         precheck()
         check_stream(factory)
         mx.clear_cache()
-        cache,val = data_for(data,out)
+        cache,val = prepare_data(data,out)
         np.save(valid,val.numpy())
         vsha = digest(valid)
         net = factory()
