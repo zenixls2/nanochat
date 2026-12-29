@@ -1,0 +1,48 @@
+"""Compare locked language endpoints on exactly the same validation windows."""
+from pathlib import Path
+import sys
+import numpy as np
+import mlx.core as mx
+import torch
+from scripts import cfn107 as cfn, srn_r96 as lt
+from scripts.srn_r102_audit import evaluate,validation,graphs,restore,outcomes,report
+
+
+def load(data,name,pin,template):
+    path=data/name/"exits.npz"
+    assert lt.digest(path)==pin
+    p=mx.load(str(path))
+    assert p.keys()==template.keys()
+    assert all(v.shape==template[k].shape and v.dtype==mx.float32 for k,v in p.items())
+    return p
+
+
+def main(data,pin):
+    torch.set_num_threads(4)
+    mx.set_cache_limit(48<<20)
+    cfn.check()
+    lt.check("lt")
+    vocab,choice=outcomes(np.array([[.1,.6,.3],[.4,.4,.2],[.6,.1,.3]]),
+                          np.array([[0,1],[1,2],[1,2]]),np.array([1,0,1]))
+    assert vocab.tolist()==[True,False,False] and choice.all()
+    p=load(data,"r107",pin,cfn.initial())
+    baseline=load(data,"r96lt","8f057e8fb6b50e875efeb69b67917594ff3c48429351bea22ac9d89d11686d4d",
+                  lt.model("lt").params)
+    val,lengths=validation(data)
+    x,_,_=lt.shifted(val[:8])
+    cfn.precision(p,x)
+    z=cfn.expand(p)
+    fixture=graphs(restore(data/"r95full/bpe.json"))
+    bits=evaluate("R107",lambda a:cfn.predict(z,a),val,fixture)
+    base=evaluate("LT",lambda a:lt.probabilities(baseline,a,"lt",4),val,fixture)
+    assert abs(base.sum()/lengths.sum()-2.1012755931671285)<2e-6
+    assert abs(bits.sum()/lengths.sum()-cfn.score(z,val,3,16)[0])<2e-6
+    print("R107 minus LT")
+    report(bits-base,lengths)
+    static=evaluate("no phase",lambda a:cfn.predict(z,a,"static"),val,fixture)
+    print("no phase minus R107")
+    report(static-bits,lengths)
+
+
+if __name__=="__main__":
+    main(Path(sys.argv[1]),sys.argv[2])

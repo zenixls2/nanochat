@@ -1,0 +1,66 @@
+"""R107: eight independent channel groups with fixed inter-layer shuffles."""
+import numpy as np
+import mlx.core as mx
+from .cfn_wide import loss,adam_update
+
+
+def initial():
+    rng=np.random.default_rng(107)
+    def w(i,j,s=1.,groups=()):
+        return mx.array(rng.normal(0,s/i**.5,(*groups,i,j)).astype("f"))
+    def block(i,j,s=1.):
+        return w(i,j,s,(8,))
+    p=dict(E=w(1024,40,3.2),Eproj=w(40,96),gate=w(16,5),gateproj=mx.zeros((5,1024)),
+           near=w(5,96,.25),route=w(96,2,.2),out=mx.zeros((8,12,12)),other=mx.zeros((8,12,12)))
+    for s in "0123":
+        p["lag"+s]=block(12,12,.35)
+        p["glu"+s]=block(12,96)
+        p["down"+s]=block(48,12,.28)
+        if s!="0":
+            p["src"+s]=block(12,20,.65)
+            p["read"+s]=block(12,12,.22)
+            p["clock"+s]=mx.linspace(-4.,1.,16)
+    return p
+
+
+def expand(p):
+    # Assemble block diagonals once per update; residual coordinates stay fixed.
+    def diag(a):
+        g,i,j=a.shape
+        return (a[:,:,None,:]*mx.eye(g)[:,None,:,None]).reshape(g*i,g*j)
+    def shuffle(a,n):
+        for _ in range(n):
+            a=a.reshape(8,12,-1).swapaxes(0,1).reshape(96,-1)
+        return a
+    z=dict(E=p["E"]@p["Eproj"],gate=p["gate"]@p["gateproj"],near=p["near"],
+           route=p["route"],out=diag(p["out"]),other=diag(p["other"]))
+    for i,s in enumerate("0123"):
+        z["lag"+s]=shuffle(diag(p["lag"+s]),i)
+        up=diag(p["glu"+s]).reshape(96,8,2,48).swapaxes(1,2).reshape(96,768)
+        z["glu"+s]=shuffle(up,i)
+        z["down"+s]=diag(p["down"+s])
+        if i:
+            src=diag(p["src"+s]).reshape(96,8,20)
+            z["src"+s]=shuffle(mx.concatenate([a.reshape(96,-1)
+                for a in mx.split(src,[2,4,6,8],-1)],-1),i)
+            z["read"+s]=diag(p["read"+s])
+            z["clock"+s]=p["clock"+s]
+    return z
+
+
+def objective(p,x,y):
+    return loss(expand(p),x,y)
+
+
+class Grouped:
+    def __init__(self):
+        self.params=initial()
+        self.m={k:mx.zeros_like(v) for k,v in self.params.items()}
+        self.v=self.m.copy()
+
+    def build(self,depth):
+        @mx.compile
+        def step(p,m,v,x,unused,y,lr,c1,c2):
+            l,g=mx.value_and_grad(objective)(p,x,y)
+            return l,*adam_update(p,m,v,g,.5*lr,c1,c2)
+        return step

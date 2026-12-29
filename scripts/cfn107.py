@@ -1,0 +1,111 @@
+"""R107 fixed 48k language endpoint. Independent FP64 grouped reference."""
+import sys
+from pathlib import Path
+import torch
+import numpy as np
+import mlx.core as mx
+from scripts.cfn105_train import shared,train,score,shifted,compare,predict
+from nanochat.cfn_grouped import Grouped,initial,expand,objective
+
+
+def oracle(params,x):
+    p={k:np.asarray(v,dtype=np.float64) for k,v in params.items()}
+    def soft(a):
+        e=np.exp(a-a.max(-1,keepdims=True))
+        return e/e.sum(-1,keepdims=True)
+    def sig(a):
+        return 1/(1+np.exp(-a))
+    def norm(a):
+        return a/np.sqrt((a*a).mean(-1,keepdims=True)+1e-5)
+    def mul(a,k,n=0):
+        for _ in range(n):
+            a=a.reshape(*a.shape[:2],12,8).swapaxes(-1,-2)
+        return np.einsum("btgi,gij->btgj",a.reshape(*a.shape[:2],8,-1),p[k])
+    def lag(a):
+        return np.roll(a,1,1)*(np.arange(a.shape[1])>0)[None,:,None]
+    e=p["E"]@p["Eproj"]
+    h=e[x]
+    b,t,d=h.shape
+    for i,s in enumerate("0123"):
+        u=norm(h)
+        h=h+mul(lag(u),"lag"+s,i).reshape(b,t,d)
+        if i==0:
+            for j in range(5):
+                h[:,6-j:]+=u[:,:t-6+j]*p["near"][j]
+        else:
+            q,k,dt,o,v=[a.reshape(b,t,-1) for a in np.split(mul(u,"src"+s,i),[2,4,6,8],-1)]
+            k=sig(k)
+            q=soft(q)/np.sqrt(1+np.cumsum(k*k,1))
+            theta=np.cumsum(3.12*sig(dt+p["clock"+s]),1)
+            phi=theta+3.14159265*np.tanh(o)
+            kernel=np.tril((q[:,:,None]*k[:,None]*np.cos(phi[:,:,None]-theta[:,None])).sum(-1))
+            h=h+mul(kernel@v,"read"+s).reshape(b,t,d)
+        a,c=np.split(mul(norm(h),"glu"+s,i),2,-1)
+        h=h+mul(a*sig(a)*c,"down"+s).reshape(b,t,d)
+        if i==0:
+            local=norm(h)
+    f=norm(h)
+    ab=.0001+.9998*sig(f@p["route"])
+    bias=(p["gate"]@p["gateproj"])[x%16]
+    n,r=[soft(mul(a,k).reshape(b,t,d)@e.T+bias) for a,k in [(local,"out"),(f,"other")]]
+    u=.5
+    result=[]
+    for j in range(t):
+        prior=(1-u)*ab[:,j,0]+u*(1-ab[:,j,1])
+        prob=(1-prior[:,None])*n[:,j]+prior[:,None]*r[:,j]
+        result.append(prob)
+        if j+1<t:
+            idx=np.arange(b),x[:,j+1]
+            u=prior*r[:,j][idx]/prob[idx]
+    return np.stack(result,1)
+
+
+def fixture():
+    return shifted(torch.randint(1015,(2,64),generator=torch.Generator().manual_seed(107)))
+
+
+def precision(p,x):
+    ref=oracle(p,np.asarray(x.T))
+    pr=np.asarray(predict(expand(p),x))
+    tv=.5*np.abs(ref-pr).sum(-1).max()
+    assert tv<1e-4,tv
+    print("FP64 grouped max TV",tv,"argmax changes",(ref.argmax(-1)!=pr.argmax(-1)).sum(),flush=True)
+
+
+def check():
+    p=initial()
+    assert sum(v.size for v in p.values())==122144
+    assert all(v.dtype==mx.float32 for v in p.values())
+    mx.random.seed(107)
+    for k in ("out","other","gateproj"):
+        p[k]=.12*mx.random.normal(p[k].shape)
+    x,_,y=fixture()
+    precision(p,x)
+    z=expand(p)
+    pr=predict(z,x)
+    compare(pr.sum(-1),mx.ones_like(pr[...,0]),6e-6,0)
+    compare(pr,predict(z,x,"scan"),5e-6,1e-4)
+    assert mx.max(mx.abs(pr-predict(z,x,"static"))).item()>1e-7
+    for cut in (1,7,29,51):
+        alt=mx.concatenate([x[:cut],(x[cut:]+47)%1015])
+        compare(pr[:,:cut],predict(z,alt)[:,:cut],5e-6,0)
+    def ref(w):
+        return -mx.log(mx.take_along_axis(predict(expand(w),x,"scan"),y.T[...,None],-1)).mean()
+    a,g=mx.value_and_grad(objective)(p,x,y)
+    b,h=mx.value_and_grad(ref)(p)
+    compare(a,b,2e-5,0)
+    for k in p:
+        compare(g[k],h[k],8e-6,3e-3)
+        assert mx.abs(g[k]).max().item()>0,k
+    print("PASS R107 causal scan, phase intervention, gradients; learned 122144 expanded",
+          sum(v.size for v in z.values()),flush=True)
+
+
+def measure(p,*args):
+    precision(p,fixture()[0])
+    return score(expand(p),*args)
+
+
+if __name__=="__main__":
+    data,out=map(Path,sys.argv[1:])
+    train(data,out,Grouped,check,48000,measure,prepare_data=shared)
