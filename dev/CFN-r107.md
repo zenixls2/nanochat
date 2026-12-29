@@ -215,3 +215,29 @@ under expansion. The sign pattern breaks the original negacyclic symmetry
 within individual maps. Orthogonality of the sign rows alone does not
 imply orthogonality of a learned map. Check norms and compare against
 FP64 input rolls with independently constructed Sylvester signs.
+
+### R115 endpoint and independent reload
+
+`exits.npz` SHA256 `a9d61e3e55c53bc4dcc1fc029829c27cfc49ae18948d73ae3bde1b230ec311dc`.
+Both guarded jobs passed, including separate weights-only gates, pinned
+sources, causal interventions, gradients and training replay. Same 48,000
+updates and 98,304,000 language targets; no graph updates or quantization.
+
+| Model | FP32 parameters | Training seconds | Sampled peak RSS (MiB) | Reloaded BPB |
+|---|---:|---:|---:|---:|
+| R96 LT | 122775 | 538.005 | 513.4 | 2.101275581 |
+| R115 CFN | 122144 | 583.990 | 406.1 | 2.095768672 |
+
+R115 gains 0.006138 BPB over R110. Against LT the paired difference is
+−0.005506908 on 262,007 bytes, with 28/45 adjacent blocks improved.
+10,000 paired block bootstrap draws give 95% [−0.011274, +0.000501].
+The point estimate wins on this reused development split. The interval
+includes zero and omits seed and architecture selection uncertainty.
+The 1.92 stretch goal remains 0.175769 BPB away.
+
+On the first 512 validation positions the independent FP64 calculation
+gives maximum TV 3.1523e−6 with zero argmax changes. Setting phases and
+offsets to zero gives 2.660445218 BPB (+0.564677); this also changes
+kernel scale and sign. Unrestricted R87: both 0/2048. Four-choice:
+514 vs 494 hits, both zero strict groups. Local evidence:
+`H22/r22/r115.log`, `r115audit.log` and `r96lt.log`.
