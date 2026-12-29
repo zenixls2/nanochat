@@ -241,3 +241,29 @@ offsets to zero gives 2.660445218 BPB (+0.564677); this also changes
 kernel scale and sign. Unrestricted R87: both 0/2048. Four-choice:
 514 vs 494 hits, both zero strict groups. Local evidence:
 `H22/r22/r115.log`, `r115audit.log` and `r96lt.log`.
+
+### R115 incremental MLX decode
+
+Freeze and expand the original FP32 checkpoint once. Each layer stores
+`S_t = exp(-i dt_t) S_{t-1} + k_t v_t` with `dt_t` the learned angular
+increment. Reading the real projection at the learned offset recovers
+the signed relative-phase kernel without growing absolute angles. Carry
+the lag features, cumulative key power and the posterior log odds for
+each possible next observation. Only the observed input indexes these
+odds. Reset on each independent 64-token window. State payload per row
+is `(6*96 + 1024 + 3*(96 + 16 + 2*16*96))*4 = 44,608` bytes, excluding
+weights, temporaries and allocator overhead.
+
+`scripts/cfn115_decode.py` on MLX GPU, batch one, warm compiled greedy
+decode, host sync per token. Same first prompt from `cfn_quality.py`,
+three warmups, 60 alternating samples per path, time tokens 2–24.
+Dense recomputes a padded window of 64; cached consumes one input.
+Throughput p10/median/p90: 688/748/875 vs 1350/1472/1709 tok/s.
+This excludes prefill and first token. No training speed claim.
+
+Guarded `r115decode` passed prefix and weight interventions. On 103,680
+validation positions, dense vs cached max TV 5.233e−6, zero argmax
+changes, BPB delta −3.391e−8 (roundoff). All seven greedy continuations
+matched for 24 tokens. On the first 512 positions only, dense vs cached
+mean TV to the FP64 oracle was 6.593e−7 vs 5.780e−7; maximum 3.152e−6
+vs 2.402e−6. Longer contexts remain unverified.
