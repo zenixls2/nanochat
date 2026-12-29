@@ -20,7 +20,7 @@ def oracle(params,x,multi=False):
     def mul(a,k,n=0):
         for _ in range(n):
             a=a.reshape(*a.shape[:2],12,8).swapaxes(-1,-2)
-        if multi in ("cyclic","lift","heads"):
+        if multi in ("cyclic","lift","heads","local"):
             xg=a.reshape(*a.shape[:2],8,-1)
             extended=np.concatenate([-xg,xg],axis=2)
             return sum(extended[:,:,8-r:16-r]@p[k][r] for r in range(8))/np.sqrt(8)
@@ -57,7 +57,11 @@ def oracle(params,x,multi=False):
             local=norm(h)
     f=norm(h)
     ab=.0001+.9998*sig(f@p["route"])
-    bias=(p["gate"]@p["gateproj"])[x%16]
+    if multi=="local":
+        pooled=sum(local[...,i:i+16] for i in range(0,96,16))/np.sqrt(96)
+        bias=pooled@(p["gate"]@p["gateproj"])
+    else:
+        bias=(p["gate"]@p["gateproj"])[x%16]
     if multi is True or multi=="lift":
         e=e+.15*(e**2-(e**2).mean(0))/np.sqrt((e**2).mean(0)+1e-6)
     n,r=[soft(mul(a,k).reshape(b,t,d)@e.T+bias) for a,k in [(local,"out"),(f,"other")]]
@@ -113,6 +117,10 @@ def check(multi=False,cool=False,adamw=False):
     precision(p,x,multi)
     z=expand(p,multi)
     pr=predict(z,x)
+    if multi=="local":
+        zero=dict(z,local_gate=mx.zeros_like(z["local_gate"]))
+        assert mx.max(mx.abs(pr-predict(zero,x))).item()>1e-7
+        print("PASS local bias intervention",flush=True)
     compare(pr.sum(-1),mx.ones_like(pr[...,0]),6e-6,0)
     compare(pr,predict(z,x,"scan"),5e-6,1e-4)
     assert mx.max(mx.abs(pr-predict(z,x,"static"))).item()>1e-7
@@ -127,7 +135,7 @@ def check(multi=False,cool=False,adamw=False):
     for k in p:
         compare(g[k],h[k],8e-6,3e-3)
         assert mx.abs(g[k]).max().item()>0,k
-    name={"heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
+    name={"local":"R114","heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
     print("PASS","R113" if adamw else name,"causal scan, phase intervention, gradients; learned 122144 expanded",
           sum(v.size for v in z.values()),flush=True)
 
@@ -139,8 +147,8 @@ def measure(p,*args,multi=False):
 
 def config(name):
     mode={"r107":False,"r108":True,"r109":"cyclic","r110":"cyclic","r111":"lift",
-          "r112":"heads","r113":"cyclic"}[name]
-    return mode,name in ("r110","r111","r112","r113"),name=="r113"
+          "r112":"heads","r113":"cyclic","r114":"local"}[name]
+    return mode,name in ("r110","r111","r112","r113","r114"),name=="r113"
 
 
 if __name__=="__main__":

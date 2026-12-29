@@ -172,3 +172,25 @@ stream, schedule and endpoint. Subtract `0.1 η W` from the Adam
 update using the pre-update weight for all tensors of dimension two
 or higher. Exclude the clock vectors. Check both moments against raw
 gradients and the first parameter update against the AdamW equation.
+
+### R113 results
+
+SHA256 `0dff9378bdea47d4eb02efea0fc95f180779bff5f2d91e331ab3f98a09787ed3`.
+586.85 training seconds, 409.4 MiB sampled peak RSS. Separate training
+and audit gates passed. Reloaded BPB 2.12115945, paired difference from
+LT +0.019884 [0.014252,0.025308], 7/45 blocks improved. FP64 maximum
+TV 1.334e-6, zero argmax differences on 512 positions. Phase removal
+cost 0.473468 BPB. R87 full vocabulary 0/2048, four-choice 500/2048,
+no strict groups. This decay setting regressed by 0.019253 vs R110.
+
+## R114: contextual low-rank vocabulary bias
+
+Use R110 Adam and the same endpoint, stream, parameter shapes and seed.
+Replace `onehot(x%16) G P` with `u G P`, using the RMS-normalized local
+branch `h` before any phase layers. Set `u[j] = sum_i h[16*i+j]/sqrt(96)`
+for i=0..5. Under isotropic second moments this gives E||u||²=1.
+The rank bound stays five, but histories ending in the same input can
+now give different biases. Both experts share the result. Compare the
+FP32 factorized product with a separate FP64 sum and precombined `G P`;
+check zeroing G changes predictions on the synthetic fixture. Training
+prechecks passed, including gradients, prefix causality and replay.

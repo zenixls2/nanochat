@@ -67,7 +67,12 @@ def heads(p,x,mode="phase"):
     f=norm(h)
     ab=.0001+.9998*mx.sigmoid(f@p["route"])
     z=mx.stack([local@p["out"],f@p["other"]],-2)@p.get("decoder",p["E"]).T
-    return ab,z+p["gate"][x.T%16][...,None,:]
+    if "local_gate" in p:
+        pooled=local.reshape(*local.shape[:2],6,16).sum(2)*(96**-.5)
+        bias=(pooled@p["local_gate"])@p["gate"]
+    else:
+        bias=p["gate"][x.T%16]
+    return ab,z+bias[...,None,:]
 
 
 def predict(p,x,mode="phase"):
