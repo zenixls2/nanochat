@@ -8,8 +8,8 @@ The language target is 1.91 BPB within 122,775 trainable parameters.
 Report the actual difference to 1.90140438 even if the target is met.
 Bootstrap 81 consecutive blocks of 20 validation windows, pairing the
 same blocks across models. This quantifies held-out sample variation,
-not variation from retraining. Joint results also reference R104 language
-in the logs; compare joint point estimates to 1.89804832 separately.
+not variation from retraining. Compare joint endpoints to R104 joint
+at 1.89804832 with the same paired statistic.
 
 | Arm | width | SwiGLU hidden | embedding rank | lag | gate rank | BPB goal |
 |---|---:|---:|---:|---|---:|---:|
