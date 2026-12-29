@@ -40,8 +40,9 @@ def independent(b):
     return mx.stack([(1-x)*(1-y),(1-x)*y,x*(1-y),x*y],-1)
 
 
-def forward(p,x,mode="metal",trace=None):
+def forward(p,x,mode="metal",trace=None,*,audit="base",transitions=None):
     assert mode in ("metal","ref","product","uniform")
+    assert audit in ("base","read","carry","both","last","skip")
     history = None
     rows = []
     delta = mx.exp(mx.tanh(p["compat"]))-1
@@ -64,13 +65,14 @@ def forward(p,x,mode="metal",trace=None):
             r = norm(h)*p["gain"+s]
             q,k,v = mx.split(r@p["memory"+s],3,-1)
             q,k,v = rotate(split(q),t),rotate(split(k),t),split(v)
-            kh,vh,c = k,v,b
+            query = independent(b) if i==3 and audit in ("read","both") else b
+            kh,vh,c = k,v,query
             if history is not None:
                 kh = mx.concatenate([history[0],k],2)
                 vh = mx.concatenate([history[1],v],2)
-                c = mx.concatenate([old,b],1)
+                c = mx.concatenate([old,query],1)
             logits = (q@kh.swapaxes(-1,-2))*(8**-.5)+mask
-            u = (b[:,None]@delta)@c[:,None].swapaxes(-1,-2)
+            u = (query[:,None]@delta)@c[:,None].swapaxes(-1,-2)
             w = fused(logits,u) if mode=="metal" else mx.softmax(logits+mx.log1p(u),-1)
             o = merge(w@vh)@p["read"+s]
             a = h+o
@@ -80,7 +82,14 @@ def forward(p,x,mode="metal",trace=None):
             if i<4:
                 z = (mx.concatenate([r,o],-1)@p["latent"])@p["edges"]
                 T = mx.softmax(z.reshape(*b.shape,4)+p["bias_b"],-1)
-                b = (b[...,None,:]@T)[...,0,:]
+                if transitions is not None:
+                    transitions.append((b,T,h))
+                if i==3 and audit in ("carry","both"):
+                    b = independent(b)
+                if not (i==3 and audit=="skip"):
+                    b = (b[...,None,:]@T)[...,0,:]
+                if i==3 and audit=="last":
+                    b = independent(b)
                 if mode=="product":
                     b = independent(b)
         history = kh,vh
