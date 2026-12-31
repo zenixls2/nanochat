@@ -1,0 +1,63 @@
+"""Measure compact excess bits relative to independent R122-shaped weights."""
+from pathlib import Path
+import sys
+import torch
+import numpy as np
+import mlx.core as mx
+from scripts import cfn107 as cfn, cfn131 as dense, cfn_r104 as wide
+from scripts.cfn107_audit import load
+from scripts.srn_r102_audit import validation, evaluate, graphs, restore, report, outcomes
+
+
+def relative(a,b):
+    ids=np.random.default_rng(96).integers(45,size=(10000,45))
+    def totals(x):
+        return x.reshape(45,-1).sum(1)[ids].sum(1)
+    return 100*(a.sum()/b.sum()-1),np.quantile(100*(totals(a)/totals(b)-1),[.025,.975])
+
+
+def main(data):
+    torch.set_num_threads(4)
+    mx.set_cache_limit(48<<20)
+    dense.check()
+    wide.check()
+    cfn.check(*cfn.config("r115"))
+    sample=np.arange(1.,91.)
+    avg,ci=relative(sample*1.01,sample)
+    np.testing.assert_allclose([avg,*ci],1.,atol=1e-10)
+    vocab,choice=outcomes(np.array([[.1,.6,.3],[.4,.4,.2],[.6,.1,.3]]),
+                          np.array([[0,1],[1,2],[1,2]]),np.array([1,0,1]))
+    assert vocab.tolist()==[True,False,False] and choice.all()
+    val,lengths=validation(data)
+    fixture=graphs(restore(data/"r95full/bpe.json"))
+    x=wide.shifted(val[:8])[0]
+    bits={}
+    for name,pin in [
+        ("r131","14d0f25b0a6d6a14ea439346559418d143047177ed96a2b5c0f0c575a0ace3b4"),
+        ("r122","f9c08279ffbe5b9711448846d216c8dadc6af32be82baab891cd0fb97b4dc408"),
+        ("r115","a9d61e3e55c53bc4dcc1fc029829c27cfc49ae18948d73ae3bde1b230ec311dc"),
+        ("r104full","379aee8fa08aa5839956abbb39a9da61166b1be6c1ba828a8ce87888c1fc74f8")]:
+        if name=="r131":
+            z=load(data,name,pin,dense.initial())
+            ref=cfn.oracle(z,np.asarray(x.T),"dense131")
+            actual=np.asarray(wide.predict(z,x))
+            tv=.5*np.abs(actual-ref).sum(-1).max()
+            assert tv<1e-4
+            print("FP64 dense max TV",tv,"argmax changes",(ref.argmax(-1)!=actual.argmax(-1)).sum())
+        elif name=="r104full":
+            z=load(data,name,pin,wide.initial())
+        else:
+            mode=cfn.config(name)[0]
+            p=load(data,name,pin,cfn.initial(mode))
+            assert sum(v.size for v in p.values())==122144
+            cfn.precision(p,x,mode)
+            z=cfn.expand(p,mode)
+        bits[name]=evaluate(name,lambda a:wide.predict(z,a),val,fixture)
+        assert abs(bits[name].sum()/lengths.sum()-wide.score(z,val,3,16)[0])<2e-6
+        if name!="r131":
+            print(name,"relative excess % and paired 95%",*relative(bits[name],bits["r131"]))
+            report(bits[name]-bits["r131"],lengths)
+
+
+if __name__=="__main__":
+    main(Path(sys.argv[1]))

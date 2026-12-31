@@ -29,7 +29,7 @@ def basis(mode):
 
 def oracle(params,x,multi=False):
     condition=multi
-    if multi in ("bilateral","left","signed","hybrid"):
+    if multi in ("bilateral","left","signed","hybrid","pair"):
         multi="walsh"
     if multi in ("oct","xor8"):
         matrices=basis(multi)
@@ -42,6 +42,8 @@ def oracle(params,x,multi=False):
     def norm(a):
         return a/np.sqrt((a*a).mean(-1,keepdims=True)+1e-5)
     def mul(a,k,n=0):
+        if multi=="dense131":
+            return a@p[k]
         for _ in range(n):
             a=a.reshape(*a.shape[:2],12,8).swapaxes(-1,-2)
         if multi in ("oct","xor8") and k.startswith("read"):
@@ -65,7 +67,7 @@ def oracle(params,x,multi=False):
         return np.einsum("btgi,gij->btgj",a.reshape(*a.shape[:2],8,-1),p[k])
     def lag(a):
         return np.roll(a,1,1)*(np.arange(a.shape[1])>0)[None,:,None]
-    e=p["E"]@p["Eproj"]
+    e=p["E"] if multi=="dense131" else p["E"]@p["Eproj"]
     if condition=="signed":
         e[1::2,32:64]*=-1
         e[np.arange(len(e))&2!=0,64:]*=-1
@@ -78,7 +80,8 @@ def oracle(params,x,multi=False):
             for j in range(5):
                 h[:,6-j:]+=u[:,:t-6+j]*p["near"][j]
         else:
-            q,k,dt,o,v=[a.reshape(b,t,-1) for a in np.split(mul(u,"src"+s,i),[2,4,6,8],-1)]
+            cuts=[16,32,48,64] if multi=="dense131" else [2,4,6,8]
+            q,k,dt,o,v=[a.reshape(b,t,-1) for a in np.split(mul(u,"src"+s,i),cuts,-1)]
             chunks=[]
             for qq,kk,delta,off,val,bias in zip(*[np.split(a,4 if multi in (True,"heads") else 1,-1)
                     for a in (q,k,dt,o,v,p["clock"+s])]):
@@ -100,6 +103,8 @@ def oracle(params,x,multi=False):
             h=h+readout
         before=norm(h)
         a,c=np.split(mul(before,"glu"+s,i),2,-1)
+        if condition=="pair":
+            c=np.stack([np.roll(c[:,:,g],-g,axis=-1) for g in range(8)],axis=2)
         h=h+mul(a*sig(a)*c,"down"+s).reshape(b,t,d)
         if condition=="hybrid" and i==0:
             ag,cg=np.split(before@p["free_up"],2,-1)
@@ -108,7 +113,9 @@ def oracle(params,x,multi=False):
             local=norm(h)
     f=norm(h)
     ab=.0001+.9998*sig(f@p["route"])
-    if multi=="local":
+    if multi=="dense131":
+        bias=p["gate"][x%16]
+    elif multi=="local":
         pooled=sum(local[...,i:i+16] for i in range(0,96,16))/np.sqrt(96)
         bias=pooled@(p["gate"]@p["gateproj"])
     else:
@@ -117,7 +124,8 @@ def oracle(params,x,multi=False):
         bias[...,:256]+=p["byte_bias"]
     if multi is True or multi=="lift":
         e=e+.15*(e**2-(e**2).mean(0))/np.sqrt((e**2).mean(0)+1e-6)
-    n,r=[soft(mul(a,k).reshape(b,t,d)@e.T+bias) for a,k in [(local,"out"),(f,"other")]]
+    decoder=p.get("decoder",e)
+    n,r=[soft(mul(a,k).reshape(b,t,-1)@decoder.T+bias) for a,k in [(local,"out"),(f,"other")]]
     u=.5
     result=[]
     for j in range(t):
@@ -172,6 +180,18 @@ def check(multi=False,cool=False,adamw=False):
         print("PASS decoupled AdamW and unmodified moments",flush=True)
     precision(p,x,multi)
     z=expand(p,multi)
+    if multi=="pair":
+        plain=expand(p,"walsh")
+        assert mx.abs(predict(z,x)-predict(plain,x)).max().item()>1e-7
+        for s in "0123":
+            for model,paired in ((plain,False),(z,True)):
+                gate,value=np.split(np.asarray(model["glu"+s],dtype=float),2,axis=1)
+                trace=(gate*value).sum(0).reshape(8,48)
+                ga,va=np.split(np.asarray(p["glu"+s],dtype=float).reshape(96,96),2,1)
+                gram=ga.T@va/8
+                expected=np.stack([np.diag(np.roll(gram,-g if paired else 0,axis=1)) for g in range(8)])
+                np.testing.assert_allclose(trace,expected,atol=2e-7,rtol=2e-6)
+        print("PASS all four Walsh gate-value trace identities and intervention",flush=True)
     if multi=="hybrid":
         assert z["glu0"].shape==(96,516) and z["down0"].shape==(258,96)
         zero=expand(dict(p,free_down=mx.zeros_like(p["free_down"])),multi)
@@ -235,7 +255,7 @@ def check(multi=False,cool=False,adamw=False):
     for k in p:
         compare(g[k],h[k],8e-6,3e-3)
         assert mx.abs(g[k]).max().item()>0,k
-    name={"hybrid":"R129","signed":"R127","bilateral":"R125","left":"R126","oct":"R121","xor8":"R122","metal":"R118","compact":"R117","walsh":"R115","local":"R114","heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
+    name={"pair":"R130","hybrid":"R129","signed":"R127","bilateral":"R125","left":"R126","oct":"R121","xor8":"R122","metal":"R118","compact":"R117","walsh":"R115","local":"R114","heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
     if cool=="higher":
         name="R119"
     if multi=="metal" and cool is True:
@@ -250,6 +270,8 @@ def measure(p,*args,multi=False):
 
 
 def config(name):
+    if name=="r130":
+        return "pair",True,False
     if name=="r129":
         return "hybrid",True,False
     if name=="r127":

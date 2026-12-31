@@ -35,6 +35,14 @@ def initial(multi=False):
 
 
 def expand(p,multi=False,*,dense=False):
+    if multi=="pair":
+        z=expand(p,"walsh")
+        c,j=np.indices((8,48))
+        cols=mx.array((48*c+(j+c)%48).astype("i").ravel())
+        for s in "0123":
+            gate,value=mx.split(z["glu"+s],2,-1)
+            z["glu"+s]=mx.concatenate([gate,value[:,cols]],-1)
+        return z
     if multi=="hybrid":
         z=expand(p,"walsh")
         a,b=mx.split(z["glu0"],2,-1)

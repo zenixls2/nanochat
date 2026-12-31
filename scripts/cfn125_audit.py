@@ -10,7 +10,7 @@ from scripts.srn_r102_audit import evaluate, validation, graphs, restore, outcom
 
 
 def main(data, pin, control=None):
-    if control in (None,"r129"):
+    if control in (None,"r129","r130"):
         candidates = [(control or "r127",pin)]
     else:
         candidates = [("r125",pin),("r126",control)]
