@@ -9,7 +9,7 @@ from nanochat.cfn_grouped import Grouped,initial,expand,objective
 
 
 from nanochat.cfn_grouped import ValueWalsh,SparseFFN,sparse_edges,sparse_map,SelectiveDecay,FixedDecay,TailEvidence
-from nanochat.cfn_grouped import LagPairs,SamePairs
+from nanochat.cfn_grouped import LagPairs,SamePairs,FrameOutput
 
 
 def sparse_reference(p):
@@ -65,6 +65,9 @@ def oracle(params,x,multi=False):
     def norm(a):
         return a/np.sqrt((a*a).mean(-1,keepdims=True)+1e-5)
     def mul(a,k,n=0):
+        if isinstance(condition,FrameOutput) and k.startswith("down"):
+            from nanochat.cfn_frames import frames
+            return a.reshape(*a.shape[:2],384)@frames()[int(k[-1])]
         if k in sparse:
             v=a.reshape(*a.shape[:2],-1)@sparse[k]
             if k.startswith("glu"):
@@ -104,7 +107,14 @@ def oracle(params,x,multi=False):
     def lag(a):
         return np.roll(a,1,1)*(np.arange(a.shape[1])>0)[None,:,None]
     e=p["E"] if multi=="dense131" else p["E"]@p["Eproj"]
-    if isinstance(condition,bytes) and len(condition)==256:
+    if isinstance(condition,FrameOutput):
+        mask,chosen=np.unpackbits(np.frombuffer(condition,np.uint8)).reshape(2,1024).astype(bool)
+        table=np.empty((1024,96))
+        table[mask],table[~mask]=p["head"],e
+        e=table
+        p["decoder"]=e.copy()
+        p["decoder"][chosen]=p["emit"]
+    elif isinstance(condition,bytes) and len(condition)==256:
         head,mid=np.unpackbits(np.frombuffer(condition,np.uint8)).reshape(2,-1).astype(bool)
         table=np.empty((1024,96))
         table[head],table[mid]=p["head"],e
@@ -265,6 +275,9 @@ def check(multi=False,cool=False,adamw=False):
     z=expand(p,multi)
     if isinstance(multi,bytes):
         mask=np.unpackbits(np.frombuffer(multi[:128],np.uint8)).astype(bool)
+        if isinstance(multi,FrameOutput):
+            from nanochat.cfn_frames import check_frames
+            check_frames(p,z,multi,expand)
         if isinstance(multi,(LagPairs,SamePairs)):
             from nanochat.cfn_wide import feed
             u=z["E"][x.T]
@@ -286,7 +299,7 @@ def check(multi=False,cool=False,adamw=False):
             assert diff.min()>-1e-6
             print("PASS R142 tail-only logit intervention",flush=True)
         if isinstance(multi,(SelectiveDecay,FixedDecay)):
-            plain=expand(p,bytes(multi))
+            plain={k:v for k,v in z.items() if k not in ("selective","fixed")}
             assert mx.max(mx.abs(predict(plain,x)-predict(z,x))).item()>1e-7
             print("PASS FP64 recurrent field and retention intervention",type(multi).__name__,flush=True)
         if isinstance(multi,SparseFFN):
@@ -405,6 +418,9 @@ def check(multi=False,cool=False,adamw=False):
     for k in p:
         compare(g[k],h[k],8e-6,3e-3)
         assert mx.abs(g[k]).max().item()>0,k
+    if isinstance(multi,FrameOutput):
+        print("PASS R146 causal scan, phase intervention, gradients; learned 122144",flush=True)
+        return
     if isinstance(multi,bytes) and len(multi)==256:
         print("PASS R136 causal scan, phase intervention, gradients; learned 122144",flush=True)
         return
@@ -458,7 +474,7 @@ def partition(data,name):
         return SparseFFN(partition(data,"r133"))
     if name=="r138":
         return ValueWalsh(partition(data,"r133"))
-    assert name in ("r133","r134","r136")
+    assert name in ("r133","r134","r136","r146")
     cache=data/"r93control/train.u16"
     assert digest(cache)=="46c671ffff67150ffd3b72324bc4ad1c578c78beb610ac5d06a0a4579ce0cf8d"
     ids=np.fromfile(cache,"<u2",count=512*2048).reshape(-1,64)
@@ -466,6 +482,11 @@ def partition(data,name):
     counts=np.bincount(ids[:,:-1].ravel(),minlength=1024)
     counts[1015]+=len(ids)
     assert counts.sum()==512*2048
+    if name=="r146":
+        head=partition(data,"r133")
+        chosen=np.isin(np.arange(1024),np.argsort(-counts,kind="stable")[:192])
+        assert chosen.sum()==192 and counts[chosen].min()>=counts[~chosen].max()
+        return FrameOutput(head+np.packbits(chosen).tobytes())
     if name=="r136":
         rank=np.argsort(np.argsort(-counts,kind="stable"))
         h,m=rank<128,(rank>=128)&(rank<552)
@@ -482,7 +503,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):

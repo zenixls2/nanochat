@@ -5,6 +5,9 @@ from .cfn_wide import loss,adam_update
 
 
 def initial(multi=False):
+    if isinstance(multi,FrameOutput):
+        from .cfn_frames import untie
+        return untie(initial(multi[:128]),multi)
     rng=np.random.default_rng(107)
     def w(i,j,s=1.,groups=()):
         return mx.array(rng.normal(0,s/i**.5,(*groups,i,j)).astype("f"))
@@ -52,6 +55,10 @@ class SelectiveDecay(bytes):
     """R133 with write-dependent field retention."""
 
 
+class FrameOutput(SelectiveDecay):
+    """Two masks: direct input rows and independently updated output rows."""
+
+
 class LagPairs(SelectiveDecay):
     """Pre-mix adjacent input pairs in three 96-wide slices."""
 
@@ -90,6 +97,10 @@ class ValueWalsh(bytes):
 
 
 def expand(p,multi=False,*,dense=False):
+    frame=multi if isinstance(multi,FrameOutput) else None
+    if frame:
+        from .cfn_frames import frames,decoder
+        multi=SelectiveDecay(frame[:128])
     twist=isinstance(multi,ValueWalsh)
     evidence=isinstance(multi,TailEvidence)
     pairs="lag_pairs" if isinstance(multi,LagPairs) else "same_pairs" if isinstance(multi,SamePairs) else None
@@ -215,13 +226,15 @@ def expand(p,multi=False,*,dense=False):
                 up=up*mx.array(np.stack([np.ones_like(signs),signs],2))[...,None]
             up=up.swapaxes(1,2).reshape(96,-1)
             z["glu"+s]=shuffle(rotate@up if multi is True else up,i)
-            z["down"+s]=diag(p["down"+s])
+            z["down"+s]=mx.array(frames()[i].astype("f")) if frame else diag(p["down"+s])
         if i:
             src=diag(p["src"+s]).reshape(96,8,20)
             z["src"+s]=shuffle(mx.concatenate([a.reshape(96,-1)
                 for a in mx.split(src,[2,4,6,8],-1)],-1),i)
             z["read"+s]=diag(p["read"+s])
             z["clock"+s]=p["clock"+s].reshape(4,4) if multi in (True,"heads") else p["clock"+s]
+    if frame:
+        z["decoder"]=decoder(embedding,p["emit"],frame)
     if retention:
         z[retention]=mx.array(1.)
     if pairs:

@@ -24,10 +24,10 @@ def main(data,*extras):
     cfn.check(*cfn.config("r115"))
     modes={}
     for name,pin in extras:
-        if name in ("r133","r134","r135","r136","r138","r139","r140","r141","r142","r144","r145"):
+        if name in ("r133","r134","r135","r136","r138","r139","r140","r141","r142","r144","r145","r146"):
             mask=cfn.partition(data,"r133" if name=="r135" else name)
             assert mask==(data/name/"head.bits").read_bytes()
-            assert len(mask)==(256 if name=="r136" else 128)
+            assert len(mask)==(256 if name in ("r136","r146") else 128)
             modes[name]=mask
             cfn.check(mask,True,False)
         else:
@@ -76,6 +76,12 @@ def main(data,*extras):
         for b,_ in extras[i+1:]:
             print(a,"minus",b)
             report(bits[a]-bits[b],lengths)
+            if (a,b)==("r146","r140"):
+                assert modes[a][:128]==modes[b]
+                selected=np.unpackbits(np.frombuffer(modes[a][128:],np.uint8)).astype(bool)
+                assert selected.sum()==192
+                print("R146 minus R140 selected contribution, all bytes")
+                report((bits[a]-bits[b])*selected[val.numpy()],lengths)
             if (a,b)==("r142","r140"):
                 assert modes[a]==modes[b]
                 tail=np.unpackbits(np.frombuffer(modes[a],np.uint8))[val.numpy()]==0
