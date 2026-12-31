@@ -100,3 +100,41 @@ paired upper bound vs R115 to be negative.
 frozen audit passed. First 512 positions FP64 max TV 3.075e-6 with
 zero argmax changes, R87 unrestricted 0/2048, four-choice 496/2048.
 SHA-256 `4bc439c414235ca9e81188c2c2a0c8835ae3601247b4d07e20833e39b1273679`.
+
+## R133 and R134: allocate rank by input frequency
+
+Replace the tied 40-dimensional factorization in R115 with 224 independent
+96-dimensional rows and 800 rows sharing a rank-26 subspace. This preserves
+the embedding budget: 224×96 + (800+96)×26 = 44,800. Store the partition as
+128 bytes in `head.bits` alongside `exits.npz`. The decoder still computes
+all 1,024 logits for both branches. Each model has 122,144 FP32 parameters.
+
+R133 takes the 224 most frequent shifted inputs (including BOS) in the
+first 512 training batches, covering 70.4113% of those positions. R134
+assigns the same number of rows using a seed-107 random permutation.
+Both use the same raw initialization draws, with different row assignments.
+The frozen audit reconstructs the partition from the pinned training cache,
+verifies exact bit agreement, and independently fills the full FP64 table.
+R133 training took 608.686 seconds, with 415.9 MiB sampled worker RSS and
+494,668 bytes for the checkpoint plus partition.
+
+R134 covered 17.6937%, took 608.479 seconds and peaked at 415.8 MiB.
+Both guarded training jobs and the separate frozen audit passed.
+
+| Reload | BPB | excess over R131 (95% paired) | FP64 max TV, first 512 |
+|---|---:|---:|---:|
+| R133 | 2.089034428 | 9.346% [8.816%, 9.872%] | 3.179e-6 |
+| R134 | 2.123977451 | 11.175% [10.699%, 11.659%] | 3.527e-6 |
+
+R133 minus R134: −0.034943 [−0.040539, −0.029400], 44/45 blocks improved.
+R133 minus R115: −0.006734 [−0.011423, −0.001916], 31/45 improved.
+R133 minus R104: +0.187630 [0.178430, 0.197615], 0/45 improved.
+The paired bootstrap captures block variability on a reused validation set;
+it excludes seed and model selection uncertainty. Neither arm changed an
+argmax in the FP64 sample. R87 unrestricted hits were zero for both;
+four-choice hits were 508 and 521 out of 2048, zero strict groups.
+
+Checkpoint SHA-256:
+
+- R133 `fbdd432412ea5a3ebbd4381f03c0991dae4a5feaf4e43607404092ea3c8a7306`
+- R134 `298ec30ba4adbd39e9893e830a7e72af0944d19aabbd92bcbb8afdcce6a85455`

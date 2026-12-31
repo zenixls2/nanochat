@@ -29,7 +29,7 @@ def basis(mode):
 
 def oracle(params,x,multi=False):
     condition=multi
-    if multi in ("bilateral","left","signed","hybrid","pair","silu72"):
+    if isinstance(multi,bytes) or multi in ("bilateral","left","signed","hybrid","pair","silu72"):
         multi="walsh"
     if multi in ("oct","xor8"):
         matrices=basis(multi)
@@ -68,6 +68,11 @@ def oracle(params,x,multi=False):
     def lag(a):
         return np.roll(a,1,1)*(np.arange(a.shape[1])>0)[None,:,None]
     e=p["E"] if multi=="dense131" else p["E"]@p["Eproj"]
+    if isinstance(condition,bytes):
+        mask=np.unpackbits(np.frombuffer(condition,np.uint8)).astype(bool)
+        table=np.empty((1024,96))
+        table[mask],table[~mask]=p["head"],e
+        e=table
     if condition=="signed":
         e[1::2,32:64]*=-1
         e[np.arange(len(e))&2!=0,64:]*=-1
@@ -186,6 +191,15 @@ def check(multi=False,cool=False,adamw=False):
         print("PASS decoupled AdamW and unmodified moments",flush=True)
     precision(p,x,multi)
     z=expand(p,multi)
+    if isinstance(multi,bytes):
+        mask=np.unpackbits(np.frombuffer(multi,np.uint8)).astype(bool)
+        table=np.asarray(z["E"])
+        np.testing.assert_array_equal(table[mask],np.asarray(p["head"]))
+        assert np.linalg.matrix_rank(table)==96
+        for key in ("head","E"):
+            alt=expand(dict(p,**{key:mx.zeros_like(p[key])}),multi)
+            assert mx.abs(predict(alt,x)-predict(z,x)).max().item()>1e-7
+        print("PASS tied embedding partition, rank, interventions",flush=True)
     if multi=="silu72":
         base=initial("walsh")
         for k,v in initial(multi).items():
@@ -272,7 +286,7 @@ def check(multi=False,cool=False,adamw=False):
     for k in p:
         compare(g[k],h[k],8e-6,3e-3)
         assert mx.abs(g[k]).max().item()>0,k
-    name={"silu72":"R132","pair":"R130","hybrid":"R129","signed":"R127","bilateral":"R125","left":"R126","oct":"R121","xor8":"R122","metal":"R118","compact":"R117","walsh":"R115","local":"R114","heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
+    name="R133/134" if isinstance(multi,bytes) else {"silu72":"R132","pair":"R130","hybrid":"R129","signed":"R127","bilateral":"R125","left":"R126","oct":"R121","xor8":"R122","metal":"R118","compact":"R117","walsh":"R115","local":"R114","heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
     if cool=="higher":
         name="R119"
     if multi=="metal" and cool is True:
@@ -310,8 +324,28 @@ def config(name):
     return mode,name in ("r110","r111","r112","r113","r114","r115","r117"),name=="r113"
 
 
+def partition(data,name):
+    from scripts.srn_r93_control import digest
+    assert name in ("r133","r134")
+    cache=data/"r93control/train.u16"
+    assert digest(cache)=="46c671ffff67150ffd3b72324bc4ad1c578c78beb610ac5d06a0a4579ce0cf8d"
+    ids=np.fromfile(cache,"<u2",count=512*2048).reshape(-1,64)
+    assert ids.max()<1015
+    counts=np.bincount(ids[:,:-1].ravel(),minlength=1024)
+    counts[1015]+=len(ids)
+    assert counts.sum()==512*2048
+    chosen=np.argsort(-counts,kind="stable")[:224] if name=="r133" else np.random.default_rng(107).permutation(1024)[:224]
+    mask=np.isin(np.arange(1024),chosen)
+    if name=="r133":
+        assert counts[mask].min()>=counts[~mask].max()
+    print(name,"train prefix input coverage",counts[mask].sum()/counts.sum(),flush=True)
+    return np.packbits(mask).tobytes()
+
+
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
+    if isinstance(multi,bytes):
+        (out/"head.bits").write_bytes(multi)

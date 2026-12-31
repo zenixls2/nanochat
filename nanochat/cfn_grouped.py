@@ -13,6 +13,11 @@ def initial(multi=False):
     rank,width=(48,40) if multi=="compact" else (40,48)
     p=dict(E=w(1024,rank,3.2),Eproj=w(rank,96),gate=w(16,5),gateproj=mx.zeros((5,1024)),
            near=w(5,96,.25),route=w(96,2,.2),out=mx.zeros((8,12,12)),other=mx.zeros((8,12,12)))
+    if isinstance(multi,bytes):
+        rng_head=np.random.default_rng(107)
+        p["head"]=mx.array(rng_head.normal(0,.1,(224,96)).astype("f"))
+        p["E"]=mx.array(rng_head.normal(0,.1,(800,26)).astype("f"))
+        p["Eproj"]=mx.array(rng_head.normal(0,26**-.5,(26,96)).astype("f"))
     for s in "0123":
         p["lag"+s]=block(12,12,.35)
         if multi=="silu72":
@@ -39,6 +44,14 @@ def initial(multi=False):
 
 
 def expand(p,multi=False,*,dense=False):
+    if isinstance(multi,bytes):
+        mask=np.unpackbits(np.frombuffer(multi,np.uint8))
+        assert len(mask)==1024 and mask.sum()==224
+        order=np.argsort(np.r_[np.flatnonzero(mask),np.flatnonzero(1-mask)])
+        embedding=mx.concatenate([p["head"],p["E"]@p["Eproj"]])[mx.array(order.astype("i"))]
+        multi="walsh"
+    else:
+        embedding=None
     if multi=="silu72":
         multi="walsh"
     if multi=="pair":
@@ -102,7 +115,7 @@ def expand(p,multi=False,*,dense=False):
         for _ in range(n):
             a=a.reshape(8,12,-1).swapaxes(0,1).reshape(96,-1)
         return a
-    z=dict(E=p["E"]@p["Eproj"],gate=p["gate"]@p["gateproj"],near=p["near"],
+    z=dict(E=p["E"]@p["Eproj"] if embedding is None else embedding,gate=p["gate"]@p["gateproj"],near=p["near"],
            route=p["route"],out=diag(p["out"]),other=diag(p["other"]))
     if multi=="compact":
         z["gate"]=z["gate"]+mx.pad(p["byte_bias"],[(0,768)])

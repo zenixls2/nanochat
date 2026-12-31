@@ -16,14 +16,21 @@ def relative(a,b):
     return 100*(a.sum()/b.sum()-1),np.quantile(100*(totals(a)/totals(b)-1),[.025,.975])
 
 
-def main(data,extra=None):
+def main(data,*extras):
     torch.set_num_threads(4)
     mx.set_cache_limit(48<<20)
     dense.check()
     wide.check()
     cfn.check(*cfn.config("r115"))
-    if extra:
-        cfn.check(*cfn.config(extra[0]))
+    modes={}
+    for name,pin in extras:
+        if name in ("r133","r134"):
+            mask=(data/name/"head.bits").read_bytes()
+            assert mask==cfn.partition(data,name) and len(mask)==128
+            modes[name]=mask
+            cfn.check(mask,True,False)
+        else:
+            cfn.check(*cfn.config(name))
     sample=np.arange(1.,91.)
     avg,ci=relative(sample*1.01,sample)
     np.testing.assert_allclose([avg,*ci],1.,atol=1e-10)
@@ -38,7 +45,7 @@ def main(data,extra=None):
         ("r131","14d0f25b0a6d6a14ea439346559418d143047177ed96a2b5c0f0c575a0ace3b4"),
         ("r122","f9c08279ffbe5b9711448846d216c8dadc6af32be82baab891cd0fb97b4dc408"),
         ("r115","a9d61e3e55c53bc4dcc1fc029829c27cfc49ae18948d73ae3bde1b230ec311dc"),
-        *([extra] if extra else []),
+        *extras,
         ("r104full","379aee8fa08aa5839956abbb39a9da61166b1be6c1ba828a8ce87888c1fc74f8")]:
         if name=="r131":
             z=load(data,name,pin,dense.initial())
@@ -50,7 +57,7 @@ def main(data,extra=None):
         elif name=="r104full":
             z=load(data,name,pin,wide.initial())
         else:
-            mode=cfn.config(name)[0]
+            mode=modes[name] if name in modes else cfn.config(name)[0]
             p=load(data,name,pin,cfn.initial(mode))
             assert sum(v.size for v in p.values())==122144
             cfn.precision(p,x,mode)
@@ -60,11 +67,15 @@ def main(data,extra=None):
         if name!="r131":
             print(name,"relative excess % and paired 95%",*relative(bits[name],bits["r131"]))
             report(bits[name]-bits["r131"],lengths)
-    if extra:
+    for extra in extras:
         for other in ("r115","r104full"):
             print(extra[0],"minus",other)
             report(bits[extra[0]]-bits[other],lengths)
+    if len(extras)==2:
+        print("r133 minus r134")
+        report(bits["r133"]-bits["r134"],lengths)
 
 
 if __name__=="__main__":
-    main(Path(sys.argv[1]),sys.argv[2:] or None)
+    assert len(sys.argv) in (2,4,6)
+    main(Path(sys.argv[1]),*zip(sys.argv[2::2],sys.argv[3::2]))
