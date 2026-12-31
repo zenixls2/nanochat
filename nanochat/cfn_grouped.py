@@ -13,7 +13,12 @@ def initial(multi=False):
     rank,width=(48,40) if multi=="compact" else (40,48)
     p=dict(E=w(1024,rank,3.2),Eproj=w(rank,96),gate=w(16,5),gateproj=mx.zeros((5,1024)),
            near=w(5,96,.25),route=w(96,2,.2),out=mx.zeros((8,12,12)),other=mx.zeros((8,12,12)))
-    if isinstance(multi,bytes):
+    if isinstance(multi,bytes) and len(multi)==256:
+        gen=np.random.default_rng(107)
+        for key,shape in (("head",(128,96)),("E",(424,48)),("tail",(472,16)),("Eproj",(48,96))):
+            scale=48**-.5 if key=="Eproj" else .1
+            p[key]=mx.array(gen.normal(0,scale,shape).astype("f"))
+    elif isinstance(multi,bytes):
         rng_head=np.random.default_rng(107)
         p["head"]=mx.array(rng_head.normal(0,.1,(224,96)).astype("f"))
         p["E"]=mx.array(rng_head.normal(0,.1,(800,26)).astype("f"))
@@ -44,7 +49,15 @@ def initial(multi=False):
 
 
 def expand(p,multi=False,*,dense=False):
-    if isinstance(multi,bytes):
+    if isinstance(multi,bytes) and len(multi)==256:
+        h,m=np.unpackbits(np.frombuffer(multi,np.uint8)).reshape(2,1024)
+        assert h.sum()==128 and m.sum()==424 and not (h&m).any()
+        order=np.argsort(np.argsort(2-2*h-m,kind="stable"))
+        table=mx.concatenate([p["head"],p["E"]@p["Eproj"],
+                              p["tail"]@p["Eproj"][:16]*3**.5])
+        embedding=table[mx.array(order.astype("i"))]
+        multi="walsh"
+    elif isinstance(multi,bytes):
         mask=np.unpackbits(np.frombuffer(multi,np.uint8))
         assert len(mask)==1024 and mask.sum()==224
         order=np.argsort(np.r_[np.flatnonzero(mask),np.flatnonzero(1-mask)])

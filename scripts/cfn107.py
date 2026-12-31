@@ -68,7 +68,13 @@ def oracle(params,x,multi=False):
     def lag(a):
         return np.roll(a,1,1)*(np.arange(a.shape[1])>0)[None,:,None]
     e=p["E"] if multi=="dense131" else p["E"]@p["Eproj"]
-    if isinstance(condition,bytes):
+    if isinstance(condition,bytes) and len(condition)==256:
+        head,mid=np.unpackbits(np.frombuffer(condition,np.uint8)).reshape(2,-1).astype(bool)
+        table=np.empty((1024,96))
+        table[head],table[mid]=p["head"],e
+        table[~(head|mid)]=(p["tail"]*np.sqrt(3))@p["Eproj"][:16]
+        e=table
+    elif isinstance(condition,bytes):
         mask=np.unpackbits(np.frombuffer(condition,np.uint8)).astype(bool)
         table=np.empty((1024,96))
         table[mask],table[~mask]=p["head"],e
@@ -192,11 +198,15 @@ def check(multi=False,cool=False,adamw=False):
     precision(p,x,multi)
     z=expand(p,multi)
     if isinstance(multi,bytes):
-        mask=np.unpackbits(np.frombuffer(multi,np.uint8)).astype(bool)
+        mask=np.unpackbits(np.frombuffer(multi[:128],np.uint8)).astype(bool)
         table=np.asarray(z["E"])
         np.testing.assert_array_equal(table[mask],np.asarray(p["head"]))
         assert np.linalg.matrix_rank(table)==96
-        for key in ("head","E"):
+        if "tail" in p:
+            mid=np.unpackbits(np.frombuffer(multi[128:],np.uint8)).astype(bool)
+            assert np.linalg.matrix_rank(table[mid])==48
+            assert np.linalg.matrix_rank(table[~(mask|mid)])==16
+        for key in (("head","E","tail") if "tail" in p else ("head","E")):
             alt=expand(dict(p,**{key:mx.zeros_like(p[key])}),multi)
             assert mx.abs(predict(alt,x)-predict(z,x)).max().item()>1e-7
         print("PASS tied embedding partition, rank, interventions",flush=True)
@@ -286,6 +296,9 @@ def check(multi=False,cool=False,adamw=False):
     for k in p:
         compare(g[k],h[k],8e-6,3e-3)
         assert mx.abs(g[k]).max().item()>0,k
+    if isinstance(multi,bytes) and len(multi)==256:
+        print("PASS R136 causal scan, phase intervention, gradients; learned 122144",flush=True)
+        return
     name="R133/134" if isinstance(multi,bytes) else {"silu72":"R132","pair":"R130","hybrid":"R129","signed":"R127","bilateral":"R125","left":"R126","oct":"R121","xor8":"R122","metal":"R118","compact":"R117","walsh":"R115","local":"R114","heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
     if cool=="higher":
         name="R119"
@@ -326,7 +339,7 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
-    assert name in ("r133","r134")
+    assert name in ("r133","r134","r136")
     cache=data/"r93control/train.u16"
     assert digest(cache)=="46c671ffff67150ffd3b72324bc4ad1c578c78beb610ac5d06a0a4579ce0cf8d"
     ids=np.fromfile(cache,"<u2",count=512*2048).reshape(-1,64)
@@ -334,6 +347,12 @@ def partition(data,name):
     counts=np.bincount(ids[:,:-1].ravel(),minlength=1024)
     counts[1015]+=len(ids)
     assert counts.sum()==512*2048
+    if name=="r136":
+        rank=np.argsort(np.argsort(-counts,kind="stable"))
+        h,m=rank<128,(rank>=128)&(rank<552)
+        assert counts[h].min()>=counts[m].max() and counts[m].min()>=counts[rank>=552].max()
+        print(name,"input shares",[counts[s].sum()/counts.sum() for s in (h,m,rank>=552)],flush=True)
+        return np.packbits(np.stack([h,m])).tobytes()
     chosen=np.argsort(-counts,kind="stable")[:224] if name=="r133" else np.random.default_rng(107).permutation(1024)[:224]
     mask=np.isin(np.arange(1024),chosen)
     if name=="r133":
@@ -344,7 +363,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):

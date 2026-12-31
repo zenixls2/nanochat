@@ -163,3 +163,25 @@ isometry, the original update on a synthetic batch, moment values and
 orthogonality of the residual. Use the existing R133 endpoint as control,
 without another independent seed. Require the upper bound of the paired
 95% interval for R135 minus R133 to be below zero to adopt.
+
+R135 took 598.415 s (422.1 MiB sampled RSS). Reload: 2.093280295,
+delta +0.004246 [−0.000632, +0.009060], 18/45 blocks improved.
+Keep the original optimizer. SHA-256 `f4ad1957288eabcc0e7dbab2814267e20128c12941a383724be5cb9b4fbf379f`.
+
+## R136: three frequency tiers
+
+Use the same training input prefix as R133. Allocate 128 direct rows,
+424 rank-48 rows and 472 rank-16 rows sharing the first 16 projection
+axes, with sqrt(3) gain for equal initial variance. This costs
+128×96 + 424×48 + 472×16 + 48×96 = 44,800 learned scalars.
+Input shares were 57.00%, 34.60%, 8.41%. At step 48,000: 598.766 s,
+416.3 MiB sampled RSS, 494,736 checkpoint bytes plus 256 mask bytes.
+SHA-256 `c597fc0c0186a9c749c7f3ee5bcd704a260acaabb73e45456f374ff150600d3b`.
+
+Reload: 2.088549224, delta to R133 −0.000485 [−0.005677, +0.004825],
+27/45 improved. Same adoption rule: retain R133. Excess over R131
+9.320% [8.791%, 9.839%]; gap to R104 +0.187145. All 45 blocks lost
+to both. R87 unrestricted 0/2048, four-choice 535/2048, zero strict.
+FP64 max TV 3.46e−6 on 512 positions with no top-1 changes.
+Separate guarded training and reload checks passed for each run;
+the paired intervals cover development blocks, not seed variation.
