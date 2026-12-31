@@ -24,7 +24,7 @@ def initial():
     return p
 
 
-def read(z,bias,mode,retention=None):
+def read(z,bias,mode,retention=None,channel_cost=None):
     q,k,dt,offset,v=mx.split(z,[16,32,48,64],-1)
     if bias.ndim==2:
         b,t,_=z.shape
@@ -37,6 +37,9 @@ def read(z,bias,mode,retention=None):
     if retention:
         assert z.shape[1]<=64
         cost=.5*mx.square(k*k) if retention=="selective" else mx.full(k.shape,1/32)
+        if channel_cost is not None:
+            assert retention=="selective" and channel_cost.shape==(16,)
+            cost=mx.broadcast_to(channel_cost,k.shape)
         # A constant gauge cancels in q*k; keep |c| <= 16 for FP32 VJPs.
         c=mx.cumsum(cost,1)-(16. if retention=="selective" else 1.)
         k=k*mx.exp(c)
@@ -65,7 +68,7 @@ def feed(p,h,s):
     return ffn(p,h,s)
 
 
-def heads(p,x,mode="phase",*,embedding_delta=None):
+def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None):
     h=p["E"][x.T]
     if embedding_delta is not None:
         h=h+embedding_delta
@@ -79,7 +82,10 @@ def heads(p,x,mode="phase",*,embedding_delta=None):
     for s in "123":
         u=norm(h)
         retention="selective" if "selective" in p else "fixed" if "fixed" in p else None
-        history=read(u@p["src"+s],p["clock"+s],mode,retention)
+        src=u@p["src"+s]
+        if write_trace is not None:
+            write_trace.append(mx.sigmoid(src[...,16:32]))
+        history=read(src,p["clock"+s],mode,retention,p.get("cost"+s))
         prev=mx.pad(u[:,:-1],[(0,0),(1,0),(0,0)])
         if "bilateral" in p or "left" in p:
             scale=p["bilateral"] if "bilateral" in p else p["left"]

@@ -318,3 +318,37 @@ The FP64 check uses separate odd/even dot products and direct cosh.
 Require final reloaded BPB ≤2.06076 and negative upper paired 95%
 bounds against R140 for both total BPB and tail bits per **all**
 validation bytes. Group by target only after prediction.
+
+R142 trained in 779.30 s (423.3 MiB sampled RSS) and reloaded at
+2.075673160, 8.646% above R131 [8.172%, 9.119%]. Against R140:
+−0.002797 [−0.007371,+0.001880] overall and −0.001842
+[−0.004406,+0.000770] from tail tokens. Both improved 28/45 blocks.
+The point estimate is the lowest compact score so far, but misses
+all three criteria and costs 27.2% more training time. Retain R140
+for further experiments. R87 unrestricted zero, choice 548/2048,
+strict zero. First 512 validation positions max TV 2.574e−6 vs
+FP64, zero flips. Training and reload each passed fresh guarded checks.
+
+## R143: isolate retention timing on frozen R140
+
+For each layer and channel replace the instantaneous cost by its
+mean over positions 2–64 on the original trajectories of the first
+128 training batches (4096 windows). This minimizes squared log-rate
+error and matches the geometric mean of survival over 63 transitions.
+Layer means 0.26807, 0.25201, 0.22529 are far above 1/32. No fitting
+or checkpoint selection. Recompute energy and field with each rate.
+
+| Frozen intervention | BPB | Difference to next row, paired 95% |
+|---|---:|---:|
+| Uniform 1/32 | 2.112020 | +0.030417 [0.028905,0.031971] |
+| Training channel means | 2.081603 | +0.003133 [0.002460,0.003807] |
+| Original dynamic | 2.078470 | |
+
+Both predeclared lower bounds are positive. Rate matching recovers
+90.7% of the uniform intervention penalty along this path. The
+remaining difference includes changes to later layers' trajectories.
+The uniform intervention differs from R141, which trained under that
+rate. The calibrated constants are diagnostic only. Fresh guard,
+checkpoint and split verification, per-layer interventions, uniform
+equivalence, prefix and scan checks passed. Logs `r142.log`,
+`r142audit.log` and `r143.log` under `H22/r22`.
