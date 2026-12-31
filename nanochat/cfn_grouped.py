@@ -27,11 +27,22 @@ def initial(multi=False):
 
 
 def expand(p,multi=False,*,dense=False):
-    if multi=="metal":
+    if multi in ("metal","oct","xor8"):
+        layout="plain" if multi=="metal" else multi
         if dense:
-            return expand(p,"walsh")
+            z=expand(p,"walsh")
+            if layout!="plain":
+                from .cfn_walsh_metal import signs
+                r,c=np.indices((8,8))
+                d=r^c
+                sign=np.array(signs())[d,r] if layout=="oct" else np.array(
+                    [[(-1)**((i&j).bit_count()) for j in range(8)] for i in range(8)])
+                for k in ("read1","read2","read3"):
+                    blocks=p[k][mx.array(d.astype("i"))]*mx.array((sign/np.sqrt(8)).astype("f"))[:,:,None,None]
+                    z[k]=blocks.swapaxes(1,2).reshape(96,96)
+            return z
         from .cfn_walsh_metal import expand_fast
-        z=expand_fast(p)
+        z=expand_fast(p,layout)
         z["decoder"]=p["E"]
         for k in ("out","other"):
             z[k]=z[k]@p["Eproj"].T

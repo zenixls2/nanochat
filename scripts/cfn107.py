@@ -8,7 +8,28 @@ from scripts.cfn105_train import shared,train,score,shifted,compare,predict
 from nanochat.cfn_grouped import Grouped,initial,expand,objective
 
 
+def basis(mode):
+    # Independent Cayley-Dickson reference, basis vectors stored as rows.
+    def product(a,b):
+        if len(a)==1:
+            return a*b
+        def conj(v):
+            return np.r_[v[0],-v[1:]]
+        x,y=np.split(a,2)
+        u,v=np.split(b,2)
+        return np.r_[product(x,u)-product(conj(v),y),product(v,x)+product(y,conj(u))]
+    eye=np.eye(8)
+    if mode=="oct":
+        return np.array([[product(a,b) for b in eye] for a in eye])
+    h=np.ones((1,1))
+    for _ in range(3):
+        h=np.block([[h,h],[h,-h]])
+    return np.array([eye[np.arange(8)^d]*h for d in range(8)])
+
+
 def oracle(params,x,multi=False):
+    if multi in ("oct","xor8"):
+        matrices=basis(multi)
     p={k:np.asarray(v,dtype=np.float64) for k,v in params.items()}
     def soft(a):
         e=np.exp(a-a.max(-1,keepdims=True))
@@ -20,7 +41,10 @@ def oracle(params,x,multi=False):
     def mul(a,k,n=0):
         for _ in range(n):
             a=a.reshape(*a.shape[:2],12,8).swapaxes(-1,-2)
-        if multi in ("walsh","compact","metal"):
+        if multi in ("oct","xor8") and k.startswith("read"):
+            return np.einsum("btri,drc,dij->btcj",a.reshape(*a.shape[:2],8,12),
+                             matrices,p[k],optimize=True)/np.sqrt(8)
+        if multi in ("walsh","compact","metal","oct","xor8"):
             h=np.ones((1,1))
             for _ in range(3):
                 h=np.block([[h,h],[h,-h]])
@@ -130,18 +154,27 @@ def check(multi=False,cool=False,adamw=False):
     precision(p,x,multi)
     z=expand(p,multi)
     pr=predict(z,x)
-    if multi in ("walsh","compact","metal"):
+    if multi in ("walsh","compact","metal","oct","xor8"):
         direct=expand(p,multi,dense=True)
         for k,v in p.items():
             if v.ndim==3:
                 compare(mx.sum(direct[k]**2),mx.sum(v**2),1e-5,2e-6)
-        if multi in ("compact","metal"):
+        if multi in ("compact","metal","oct","xor8"):
             compare(pr,predict(direct,x),5e-6,1e-4)
-            rank=40 if multi=="metal" else 48
+            rank=48 if multi=="compact" else 40
             assert z["decoder"].shape==(1024,rank) and z["out"].shape==(96,rank)
-            if multi=="metal":
+            if multi in ("metal","oct","xor8"):
                 from nanochat.cfn_walsh_metal import expand_fast
-                actual=expand_fast(p)
+                actual=expand_fast(p,"plain" if multi=="metal" else multi)
+                if multi!="metal":
+                    s=basis(multi)
+                    cross=s[:,None].swapaxes(-1,-2)@s[None]
+                    err=np.max(abs(cross+cross.swapaxes(0,1)-2*np.eye(8)[:,:,None,None]*np.eye(8)))
+                    assert (err==0)==(multi=="oct")
+                    for k in ("read1","read2","read3"):
+                        expected=np.einsum("drc,dij->ricj",s,np.asarray(p[k])).reshape(96,96)/np.sqrt(8)
+                        np.testing.assert_allclose(np.asarray(actual[k]),expected,atol=1e-7)
+                    print("PASS independent read maps; Hurwitz residual",err,flush=True)
                 for k,v in direct.items():
                     compare(actual[k],v,1e-7,1e-6)
                 print("PASS Metal Walsh maps vs MLX",flush=True)
@@ -165,7 +198,7 @@ def check(multi=False,cool=False,adamw=False):
     for k in p:
         compare(g[k],h[k],8e-6,3e-3)
         assert mx.abs(g[k]).max().item()>0,k
-    name={"metal":"R118","compact":"R117","walsh":"R115","local":"R114","heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
+    name={"oct":"R121","xor8":"R122","metal":"R118","compact":"R117","walsh":"R115","local":"R114","heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
     if cool=="higher":
         name="R119"
     if multi=="metal" and cool is True:
@@ -180,6 +213,8 @@ def measure(p,*args,multi=False):
 
 
 def config(name):
+    if name in ("r121","r122"):
+        return ("oct" if name=="r121" else "xor8"),True,False
     if name=="r120":
         return "metal",True,False
     if name=="r119":

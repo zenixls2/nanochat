@@ -1,5 +1,48 @@
 # CFN R107: 122,144 independent scalars
 
+## R121–123: remote sensitivity and read geometry
+
+Use R120's schedule, seed, data order, 96 channels and 48,000 steps.
+Only `read1..3` change: block index `d=r XOR c`, scaled by 1/sqrt(8).
+R121 uses the sign of e_d e_r in an octonion basis, R122 the Walsh
+sign of (r,c). Independent Cayley-Dickson and Sylvester references
+check the Metal maps. The maximum Hurwitz relation residual on scalar
+slices is 0 and 2 respectively; the full block matrix has no such guarantee.
+
+|run|reloaded BPB|delta vs LT, paired 95%|wins /45|training seconds|sampled RSS MiB|FP64 max TV, 512 positions|
+|---|---:|---|---:|---:|---:|---:|
+|121|2.097844613|−.003431 [−.010065,.003703]|24|551.054|410.1|3.4435e−6|
+|122|2.097000231|−.004275 [−.010500,.002650]|33|532.767|410.0|3.0734e−6|
+
+No argmax flips in those precision checks. Removing phase increased BPB
+by .468833 and .487551. R87 full vocabulary: zero hits for both;
+four-choice hits/groups 509/0 and 506/1. Single runs on reused validation.
+Training and reload audits passed separate guards. SHA256:
+
+    121 ef258bafaa6735a700ab2a045e3c4f9f6baddc94b9764b9434e75cbfb6f21c96
+    122 f9c08279ffbe5b9711448846d216c8dadc6af32be82baab891cd0fb97b4dc408
+
+R123 guarded diagnostic (`scripts/cfn123.py`): first 32 training windows,
+eight shared orthonormal perturbations of input embeddings 1–47, BOS and
+last 16 fixed. Central differences of 2 sqrt(p) at the last position give
+rows D, categorical Fisher pullback F=DDᵀ. For W=F/tr(F), report medians
+of trace, logdet(I+8W)/8, 1/tr(W²) at step .01. Halving .02 changed
+each statistic by less than .5% in median relative terms. This measures
+local sensitivity at a fixed absolute scale; it cannot quantify useful bits.
+
+|run|trace ×10⁴|normalized logdet|participation|NNFT K1122 ×10⁸ [95%]|
+|---|---:|---:|---:|---|
+|120|1.215|.5443|3.090|6.448 [1.568,11.264]|
+|121|1.339|.5325|2.852|−.992 [−2.512,.379]|
+|122|1.267|.5308|2.790|−1.110 [−2.771,.406]|
+
+Both XOR variants increased trace on 23/32 windows. Directional diversity
+fell in median. NNFT uses the first two histories with a shared final 16,
+log odds of IDs 65 vs 66, 1024 Gaussian draws per checkpoint at .002
+tensor RMS, unbiased cumulant and 1000 bootstrap resamples. Intervals
+are marginal, conditional on one pair and checkpoint, without multiplicity
+correction. They do not test cross-model differences or establish reasoning.
+
 Compare the reloaded step 48,000 endpoint to LT's 2.1012755931671285
 BPB. The stretch goal is 1.92. Shard 0, BPE1024, 32 x 64, 98,304,000
 targets, validation shard 6542 (103,680 targets / 262,007 bytes).

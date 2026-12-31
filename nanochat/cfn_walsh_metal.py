@@ -3,6 +3,17 @@ from functools import cache
 import mlx.core as mx
 
 
+def signs():
+    # e_d e_r = sign[d,r] e_(d XOR r), oriented Fano lines.
+    table=[[1]*8 for _ in range(8)]
+    for i in range(1,8):
+        table[i][i]=-1
+    for a,b,c in ((1,2,3),(1,4,5),(1,7,6),(2,4,6),(2,5,7),(3,4,7),(3,6,5)):
+        assert a^b==c
+        table[b][a]=table[c][b]=table[a][c]=-1
+    return table
+
+
 @cache
 def mapping(rows,cols,shuffle,layout):
     # Inverse row shuffle, followed by the GLU or phase column interleave.
@@ -12,7 +23,7 @@ def mapping(rows,cols,shuffle,layout):
         uint offset=idx/(I*J), i=(idx/J)%I, j=idx%J;
         float acc=0.f;
         for (uint r=0; r<8; ++r) {{
-            uint c=(r+offset)&7;
+            uint c={"r^offset" if layout in ("oct","xor8") else "(r+offset)&7"};
             uint y=r*I+i, x=c*J+j;
             for (uint n=0;n<{shuffle};++n) y=(y%12)*8+y/12;
     """
@@ -20,10 +31,12 @@ def mapping(rows,cols,shuffle,layout):
         address+="x=(j/(J/2))*(4*J)+c*(J/2)+j%(J/2);"
     elif layout=="src":
         address+="x=j<8 ? (j/2)*16+c*2+j%2 : 64+c*12+j-8;"
-    address+="""
-            float sign=(popcount(r&c)&1) ? -1.f : 1.f;
-            uint dest=y*(8*J)+x;
-    """
+    if layout=="oct":
+        mask=sum(1<<(8*d+r) for d,line in enumerate(signs()) for r,v in enumerate(line) if v<0)
+        address+=f"float sign=(({mask}ul>>(8*offset+r))&1ul) ? -1.f : 1.f;"
+    else:
+        address+="float sign=(popcount(r&c)&1) ? -1.f : 1.f;"
+    address+="uint dest=y*(8*J)+x;"
     forward=mx.fast.metal_kernel(name=f"walsh_{rows}_{cols}_{shuffle}_{layout}",
         input_names=["a"],output_names=["w"],
         source=address+"w[dest]=a[idx]*(sign*0.3535533905932738f); }")
@@ -42,7 +55,7 @@ def mapping(rows,cols,shuffle,layout):
     return op
 
 
-def expand_fast(p):
+def expand_fast(p,read_layout="plain"):
     compact="byte_bias" in p
     z=dict(E=p["E"]@p["Eproj"],gate=p["gate"]@p["gateproj"],near=p["near"],route=p["route"])
     for key,a in p.items():
@@ -53,6 +66,8 @@ def expand_fast(p):
         g,i,j=a.shape
         assert g==8 and a.dtype==mx.float32
         layout="glu" if key.startswith("glu") else "src" if key.startswith("src") else "plain"
+        if key.startswith("read"):
+            layout=read_layout
         n=int(key[-1]) if key.startswith(("glu","src","lag")) else 0
         assert (not n or i==12) and (layout!="src" or j==20)
         z[key]=mapping(i,j,n,layout)(a)

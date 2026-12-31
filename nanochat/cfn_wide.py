@@ -50,8 +50,10 @@ def read(z,bias,mode):
     return result
 
 
-def heads(p,x,mode="phase"):
+def heads(p,x,mode="phase",*,embedding_delta=None):
     h=p["E"][x.T]
+    if embedding_delta is not None:
+        h=h+embedding_delta
     n=norm(h)
     w=mx.pad(n,[(0,0),(6,0),(0,0)])
     h=h+w[:,5:-1]@p["lag0"]
@@ -75,8 +77,8 @@ def heads(p,x,mode="phase"):
     return ab,z+bias[...,None,:]
 
 
-def predict(p,x,mode="phase"):
-    ab,z=heads(p,x,mode)
+def predict(p,x,mode="phase",*,embedding_delta=None):
+    ab,z=heads(p,x,mode,embedding_delta=embedding_delta)
     zz=z[:,:-1]
     ll=mx.take_along_axis(zz,x[1:].T[...,None,None],-1)[...,0]-mx.logsumexp(zz,-1)
     packed=mx.concatenate([ab,mx.pad(ll,[(0,0),(0,1),(0,0)])],-1)
