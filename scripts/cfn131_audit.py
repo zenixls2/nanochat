@@ -24,9 +24,9 @@ def main(data,*extras):
     cfn.check(*cfn.config("r115"))
     modes={}
     for name,pin in extras:
-        if name in ("r133","r134","r135","r136"):
-            mask=(data/name/"head.bits").read_bytes()
-            assert mask==cfn.partition(data,"r133" if name=="r135" else name)
+        if name in ("r133","r134","r135","r136","r138"):
+            mask=cfn.partition(data,"r133" if name=="r135" else name)
+            assert mask==(data/name/"head.bits").read_bytes()
             assert len(mask)==(256 if name=="r136" else 128)
             modes[name]=mask
             cfn.check(mask,True,False)

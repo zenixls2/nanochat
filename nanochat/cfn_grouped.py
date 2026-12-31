@@ -48,7 +48,12 @@ def initial(multi=False):
     return p
 
 
+class ValueWalsh(bytes):
+    """R133 partition with a second Walsh sign on the value projection."""
+
+
 def expand(p,multi=False,*,dense=False):
+    twist=isinstance(multi,ValueWalsh)
     if isinstance(multi,bytes) and len(multi)==256:
         h,m=np.unpackbits(np.frombuffer(multi,np.uint8)).reshape(2,1024)
         assert h.sum()==128 and m.sum()==424 and not (h&m).any()
@@ -154,7 +159,12 @@ def expand(p,multi=False,*,dense=False):
         if "up"+s in p:
             z["up"+s],z["down"+s]=p["up"+s],p["down"+s]
         else:
-            up=diag(p["glu"+s]).reshape(96,8,2,-1).swapaxes(1,2).reshape(96,-1)
+            up=diag(p["glu"+s]).reshape(96,8,2,-1)
+            if twist:
+                signs=np.array([[(-1)**((r%12&c).bit_count()) for c in range(8)]
+                                for r in range(96)],dtype="f")
+                up=up*mx.array(np.stack([np.ones_like(signs),signs],2))[...,None]
+            up=up.swapaxes(1,2).reshape(96,-1)
             z["glu"+s]=shuffle(rotate@up if multi is True else up,i)
             z["down"+s]=diag(p["down"+s])
         if i:

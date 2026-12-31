@@ -185,3 +185,46 @@ to both. R87 unrestricted 0/2048, four-choice 535/2048, zero strict.
 FP64 max TV 3.46e−6 on 512 positions with no top-1 changes.
 Separate guarded training and reload checks passed for each run;
 the paired intervals cover development blocks, not seed variation.
+
+## R137: local projection diagnostic
+
+Take every 125th training batch, assigning them cyclically to A, B and C
+(128 each). The token cache has no document boundaries; uncertainty is
+by batch and may miss correlations across windows from one document.
+On frozen R133 use the mean A gradient G for the 20 expanded Walsh maps,
+holding all other parameters fixed. P = LLᵀ retains 12.888% of gradient
+energy. Test −PG and −(I−P)G at the same Frobenius distances on B, with
+0, 0.01%, 0.1% and 1% of the expanded maps' norm. Both select 0.01%.
+
+On C, original BPB 2.07114711. In-space gain 0.000496 [0.000398,
+0.000592], orthogonal gain 0.000517 [0.000257, 0.000770]. Difference
+0.000021 [−0.000152, 0.000190] by 10,000 paired bootstrap draws. Neither
+clears the 0.001 effect threshold. This local experiment cannot isolate
+the dominant cause of the gap. No weights saved, no validation or
+leaderboard score. Guarded isometry, orthogonality, displacement,
+causality, and CE checks passed.
+
+## R138: Walsh signs on SwiGLU values
+
+Keep the four parameter sets independent. For a hidden unit
+SiLU(aᵀx)(bᵀx) the Hessian trace at zero is aᵀb. In R133, shifting the
+output group permutes the input groups and multiplies both factors by
+the same signs. Hence each unit's trace repeats eight times. R138 adds
+H[i mod 8,c] only to the value factor as a multiplicative sign, where
+i is the coordinate within a 12-wide input group and c is the output
+group. The first eight coordinates form a full-rank Walsh matrix, giving
+eight independent trace polynomials per unit. Absolute values and the
+isometry are preserved. This changes the functions available at the
+same parameter count. It does not guarantee improved language quality.
+Adoption requires BPB ≤2.070271 and paired upper bound below R133.
+
+R138 replay `733d1c2d1eb103b80c52828c48c6e96e4c39e542e6646e4d2f6c31efa69bfffd`.
+48,000 updates, 596.695 training seconds, 415.8 MiB sampled worker RSS,
+494,668 bytes including the partition. Reload BPB 2.085169534. Relative
+excess over R131 9.143% [8.648%,9.609%]. R138 minus R104 +0.183765
+[0.175799,0.192264], zero blocks improved. Against R133 −0.003865
+[−0.009000,+0.001067], 26/45 improved. Lowest compact point estimate;
+both adoption criteria missed. Keep R133 as control. Independent guarded
+training and audit passed, including unchanged gate, value magnitude,
+trace rank and FP64 comparison (512 positions, max TV 3.395e−6, no
+argmax changes). R87 unrestricted 0/2048, four-choice 533, strict 0.

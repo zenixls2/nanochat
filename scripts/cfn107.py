@@ -8,6 +8,9 @@ from scripts.cfn105_train import shared,train,score,shifted,compare,predict
 from nanochat.cfn_grouped import Grouped,initial,expand,objective
 
 
+from nanochat.cfn_grouped import ValueWalsh
+
+
 def basis(mode):
     # Independent Cayley-Dickson reference, basis vectors stored as rows.
     def product(a,b):
@@ -54,6 +57,14 @@ def oracle(params,x,multi=False):
             for _ in range(3):
                 h=np.block([[h,h],[h,-h]])
             groups=a.reshape(*a.shape[:2],8,-1)
+            if isinstance(condition,ValueWalsh) and k.startswith("glu"):
+                out=[]
+                for c in range(8):
+                    v=sum(groups[:,:,r]@p[k][(c-r)%8][:,:48]*h[r,c] for r in range(8))
+                    u=sum((groups[:,:,r]*h[np.arange(12)%8,c])@p[k][(c-r)%8][:,48:]*h[r,c]
+                          for r in range(8))
+                    out.append(np.concatenate([v,u],-1))
+                return np.stack(out,2)/np.sqrt(8)
             return sum((np.roll(groups,r,axis=2)@p[k][r])*
                        h[(np.arange(8)-r)%8,np.arange(8)][:,None]
                        for r in range(8))/np.sqrt(8)
@@ -202,6 +213,16 @@ def check(multi=False,cool=False,adamw=False):
         table=np.asarray(z["E"])
         np.testing.assert_array_equal(table[mask],np.asarray(p["head"]))
         assert np.linalg.matrix_rank(table)==96
+        if isinstance(multi,ValueWalsh):
+            plain=expand(p,bytes(multi))
+            for s in "0123":
+                k="glu"+s
+                a,b=np.split(np.asarray(z[k],float),2,axis=1)
+                np.testing.assert_array_equal(a,np.asarray(plain[k])[:,:384])
+                np.testing.assert_array_equal(abs(b),abs(np.asarray(plain[k])[:,384:]))
+                traces=(a*b).sum(0).reshape(8,48)
+                assert np.linalg.matrix_rank(traces)==8
+            print("PASS value Walsh, unchanged gates, magnitudes and trace rank",flush=True)
         if "tail" in p:
             mid=np.unpackbits(np.frombuffer(multi[128:],np.uint8)).astype(bool)
             assert np.linalg.matrix_rank(table[mid])==48
@@ -339,6 +360,8 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name=="r138":
+        return ValueWalsh(partition(data,"r133"))
     assert name in ("r133","r134","r136")
     cache=data/"r93control/train.u16"
     assert digest(cache)=="46c671ffff67150ffd3b72324bc4ad1c578c78beb610ac5d06a0a4579ce0cf8d"
@@ -363,7 +386,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):
