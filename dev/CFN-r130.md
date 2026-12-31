@@ -138,3 +138,28 @@ Checkpoint SHA-256:
 
 - R133 `fbdd432412ea5a3ebbd4381f03c0991dae4a5feaf4e43607404092ea3c8a7306`
 - R134 `298ec30ba4adbd39e9893e830a7e72af0944d19aabbd92bcbb8afdcce6a85455`
+
+## R135: Adam before Walsh projection
+
+The guarded `r133freq` diagnostic on 131,072 training targets partitions
+the total BPB difference by target frequency after prediction. Relative
+to R115, R133 gains 0.010666 BPB on frequent targets and loses 0.000798
+on the rest. Relative to R104 it loses 0.110651 and 0.069885 BPB
+respectively. These are additive contributions, each divided by the
+entire sample byte count. They motivate keeping the R133 embedding and
+testing the optimizer on the shared backbone.
+
+For each of 20 Walsh matrices write `W = L a` in vector coordinates.
+Each column of L has eight signed entries of magnitude `1/sqrt(8)`;
+their supports are disjoint. Thus `LᵀL = I` including row and column
+permutations. For a dense Adam direction d the least squares solution
+to `min_b ||L b - d||²` is `b = Lᵀ d`. R133 runs Adam on `Lᵀ g`;
+R135 runs Adam on g then projects its direction. These operations
+generally differ. The remaining parameters keep ordinary Adam.
+
+Both moments together grow from 977,152 to 4,976,896 bytes during
+training. They are excluded from inference. The guarded precheck verifies
+isometry, the original update on a synthetic batch, moment values and
+orthogonality of the residual. Use the existing R133 endpoint as control,
+without another independent seed. Require the upper bound of the paired
+95% interval for R135 minus R133 to be below zero to adopt.
