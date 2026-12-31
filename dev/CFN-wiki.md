@@ -1,5 +1,27 @@
 # R122 on WikiText-103 raw
 
+## W2: full pass
+
+`scripts/cfn_wiki_finish.py` verifies the W1 prefix and continues at offset
+98,304,000. W1 saved weights only. Restart Adam with 512 warmup steps and
+stretch the remaining R122 schedule to end at suffix step 68,014. Save
+weights and moments after suffix step 34,000. Reread skipped tokens only
+for stream alignment and hashing. The final 1,464 targets use masked NLL;
+padding changes left loss and gradients equal within tolerance.
+Total 116,014 updates, 237,596,088 targets. Suffix times including streaming:
+409.18 + 417.25 seconds. Peak sampled RSS 548 MiB. Stream SHA256
+`e01e2b06893d784438da122d11a68dc6044c95680ddb4aa076ce1422f232e477`.
+Final weights `3d0e77f96dc04a01d40bd863fd09c3455768e7d3c2ae8721d9e905741ca083ec`.
+
+Separate frozen audit: Wiki BPB 1.992868161, FP64 max TV 2.91e-6 (first
+256 positions, zero argmax changes). France 0/9. France, Italy and Japan
+all yielded ` a film .` followed by heading markers after `The capital of
+{country} is`. Offline probabilities of ` Paris` (` P`, `ar`, `is`):
+3.143e-6, 1.562e-6 and 5.358e-6 respectively. No reliable recall.
+Fresh guarded integrity checks passed for both stages and audit.
+
+## W1: prefix
+
 Source: [Salesforce/wikitext](https://huggingface.co/datasets/Salesforce/wikitext/tree/b08601e04326c79dfdd32d625aee71d232d685c3/wikitext-103-raw-v1).
 `scripts/cfn_wiki.py` expects the two train shards as `wt103raw0.parquet`
 and `wt103raw1.parquet`, and validation as `wt103rawval.parquet`.

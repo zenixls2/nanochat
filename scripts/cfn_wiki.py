@@ -72,7 +72,7 @@ def train(data,tok,cfg):
     print("fixed endpoint",digest(path),flush=True)
 
 
-def audit(data,tok,cfg,pin,cachepin):
+def audit(data,tok,cfg,pin,cachepin,*,epoch=False):
     from scripts.cfn_quality import run
     val=data/"wt103rawval.parquet"
     assert digest(val)==VAL and VAL not in TRAIN
@@ -82,8 +82,12 @@ def audit(data,tok,cfg,pin,cachepin):
     size=lengths[v].sum()
     rows=torch.tensor(v.reshape(-1,64),dtype=torch.long)
     print("WikiText validation tokens/bytes",len(v),size,flush=True)
-    for name,key in (("r122","f9c08279ffbe5b9711448846d216c8dadc6af32be82baab891cd0fb97b4dc408"),
-                     ("r122wiki",pin)):
+    endpoints=(("r122","f9c08279ffbe5b9711448846d216c8dadc6af32be82baab891cd0fb97b4dc408"),
+               ("r122wiki",pin))
+    if epoch:
+        assert (len(v),size)==(504448,1144167)
+        endpoints=(("r122epoch",pin),)
+    for name,key in endpoints:
         p=load(data,name,key,cfn.initial(cfg[0]))
         cfn.precision(p,cfn.shifted(rows[:4])[0],cfg[0])
         z=cfn.expand(p,cfg[0])
@@ -97,6 +101,16 @@ def audit(data,tok,cfg,pin,cachepin):
         run(z,tok)
         run(z,tok,("capital of France is","Capital of France is","the capital of France is",
                    "The capital city of France is","France 's capital is","France's capital is"))
+    if epoch:
+        from scripts.cfn_wiki_coverage import score
+        for s in (" Paris","The capital of France is Paris"):
+            ids=tok.encode(s)
+            pieces=[tok.decode_single_token_bytes(i) for i in ids]
+            assert b"".join(pieces)==s.encode()
+            print(repr(s),ids,pieces)
+        for country in ("France","Italy","Japan"):
+            print(country,"P( Paris)",score(z,tok,"The capital of "+country+" is","Paris"))
+        return
     # Descriptive coverage only, after all generations. No input to optimization.
     cache=data/"r122wiki/train.u16"
     assert digest(cache)==cachepin and cache.stat().st_size==2*COUNT
@@ -121,5 +135,7 @@ if __name__=="__main__":
     cfn.check(*cfg)
     if len(sys.argv)==2:
         train(data,restore(bpe),cfg)
+    elif len(sys.argv)==3:
+        audit(data,restore(bpe),cfg,sys.argv[2],None,epoch=True)
     else:
         audit(data,restore(bpe),cfg,*sys.argv[2:])
