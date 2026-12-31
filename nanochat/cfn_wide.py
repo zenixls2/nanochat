@@ -92,7 +92,11 @@ def heads(p,x,mode="phase",*,embedding_delta=None):
         h=h+feed(p,h,s)
     f=norm(h)
     ab=.0001+.9998*mx.sigmoid(f@p["route"])
-    z=mx.stack([local@p["out"],f@p["other"]],-2)@p.get("decoder",p["E"]).T
+    query=mx.stack([local@p["out"],f@p["other"]],-2)
+    z=query@p.get("decoder",p["E"]).T
+    if "tail_mask" in p:
+        d=(query*mx.array([1.,-1.]*48))@p["E"].T
+        z=z+.5*(mx.logaddexp(d,-d)-.6931471805599453)*p["tail_mask"]
     if "local_gate" in p:
         pooled=local.reshape(*local.shape[:2],6,16).sum(2)*(96**-.5)
         bias=(pooled@p["local_gate"])@p["gate"]

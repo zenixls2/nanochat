@@ -285,3 +285,36 @@ state and decays it by r, decays energy by r² and adds the current
 write. Test both against R133 and each other, retaining the same final
 checkpoint rule. Require R140 ≤2.070271 and paired 95% upper bounds
 below zero against both R133 and R141.
+
+Both trainings and the combined frozen audit passed fresh guarded checks.
+R140: 612.61 s, 419.1 MiB sampled RSS, reloaded **2.078470094**.
+R141: 613.77 s, 416.1 MiB, **2.086814430**. Against R133, paired
+differences were −0.010564 [−0.015804, −0.005940] and −0.002220
+[−0.006706, +0.002117]. R140 won 30/45 blocks against R141,
+−0.008344 [−0.013834, −0.003192]. Mean decay rates may differ;
+this does not isolate timing. R140 missed the absolute threshold.
+It lost every block against R104 and R131, with 8.793% excess over
+R131 [8.292%, 9.301%]. These are reused development windows,
+one seed. FP64 max TV over the first 512 validation positions
+was 2.880e−6 and 4.603e−6, zero flips. Both had zero unrestricted
+R87 hits; four-choice 530 and 497 out of 2048, zero strict groups.
+
+## R142: nonlinear tail scores
+
+Use R140 as an exploratory control. For each branch add
+`0.5 log cosh(q D E_iᵀ)` to each of the 800 tail logits, where
+D alternates +1 and −1. Evaluate the extra projection for all 1024
+tokens for regular matrix shapes, zero the correction for the 224
+frequent rows, then normalize over the complete vocabulary. The
+partition comes from training inputs alone. Extra compute is required.
+
+Ignoring bias, the linear tail scores have rank at most 26 across
+contexts. Restrict q to t times a vector with 27 nonzero, distinct
+absolute signed projections. Derivatives of even orders 2 through
+54 at zero give a Vandermonde matrix in squared projections, up
+to nonzero row and column factors. This allows rank ≥27 on that
+line; realized contexts and likelihood gains are empirical questions.
+The FP64 check uses separate odd/even dot products and direct cosh.
+Require final reloaded BPB ≤2.06076 and negative upper paired 95%
+bounds against R140 for both total BPB and tail bits per **all**
+validation bytes. Group by target only after prediction.

@@ -24,7 +24,7 @@ def main(data,*extras):
     cfn.check(*cfn.config("r115"))
     modes={}
     for name,pin in extras:
-        if name in ("r133","r134","r135","r136","r138","r139","r140","r141"):
+        if name in ("r133","r134","r135","r136","r138","r139","r140","r141","r142"):
             mask=cfn.partition(data,"r133" if name=="r135" else name)
             assert mask==(data/name/"head.bits").read_bytes()
             assert len(mask)==(256 if name=="r136" else 128)
@@ -76,6 +76,12 @@ def main(data,*extras):
         for b,_ in extras[i+1:]:
             print(a,"minus",b)
             report(bits[a]-bits[b],lengths)
+            if (a,b)==("r142","r140"):
+                assert modes[a]==modes[b]
+                tail=np.unpackbits(np.frombuffer(modes[a],np.uint8))[val.numpy()]==0
+                assert tail.any() and not tail.all()
+                print("R142 minus R140 tail contribution, all bytes")
+                report((bits[a]-bits[b])*tail,lengths)
 
 
 if __name__=="__main__":

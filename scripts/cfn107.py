@@ -8,7 +8,7 @@ from scripts.cfn105_train import shared,train,score,shifted,compare,predict
 from nanochat.cfn_grouped import Grouped,initial,expand,objective
 
 
-from nanochat.cfn_grouped import ValueWalsh,SparseFFN,sparse_edges,sparse_map,SelectiveDecay,FixedDecay
+from nanochat.cfn_grouped import ValueWalsh,SparseFFN,sparse_edges,sparse_map,SelectiveDecay,FixedDecay,TailEvidence
 
 
 def sparse_reference(p):
@@ -190,7 +190,15 @@ def oracle(params,x,multi=False):
     if multi is True or multi=="lift":
         e=e+.15*(e**2-(e**2).mean(0))/np.sqrt((e**2).mean(0)+1e-6)
     decoder=p.get("decoder",e)
-    n,r=[soft(mul(a,k).reshape(b,t,-1)@decoder.T+bias) for a,k in [(local,"out"),(f,"other")]]
+    def emission(a,k):
+        q=mul(a,k).reshape(b,t,-1)
+        logits=q@decoder.T+bias
+        if isinstance(condition,TailEvidence):
+            rows=decoder[~mask]
+            d=q[...,::2]@rows[:,::2].T-q[...,1::2]@rows[:,1::2].T
+            logits[...,~mask]+=.5*np.log(np.cosh(d))
+        return soft(logits)
+    n,r=[emission(local,"out"),emission(f,"other")]
     u=.5
     result=[]
     for j in range(t):
@@ -250,6 +258,13 @@ def check(multi=False,cool=False,adamw=False):
         table=np.asarray(z["E"])
         np.testing.assert_array_equal(table[mask],np.asarray(p["head"]))
         assert np.linalg.matrix_rank(table)==96
+        if isinstance(multi,TailEvidence):
+            from nanochat.cfn_wide import heads
+            old=heads(expand(p,SelectiveDecay(multi)),x)[1]
+            diff=np.asarray(heads(z,x)[1]-old)
+            assert np.all(diff[...,mask]==0) and diff[...,~mask].max()>1e-6
+            assert diff.min()>-1e-6
+            print("PASS R142 tail-only logit intervention",flush=True)
         if isinstance(multi,(SelectiveDecay,FixedDecay)):
             plain=expand(p,bytes(multi))
             assert mx.max(mx.abs(predict(plain,x)-predict(z,x))).item()>1e-7
@@ -413,6 +428,8 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name=="r142":
+        return TailEvidence(partition(data,"r133"))
     if name in ("r140","r141"):
         return (SelectiveDecay if name=="r140" else FixedDecay)(partition(data,"r133"))
     if name=="r139":
@@ -443,7 +460,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):
