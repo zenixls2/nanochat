@@ -27,6 +27,11 @@ def initial(multi=False):
 
 
 def expand(p,multi=False,*,dense=False):
+    if multi=="signed":
+        z=expand(p,"walsh")
+        signs=mx.array([[1,1,1],[1,-1,1],[1,1,-1],[1,-1,-1]],mx.float32)
+        z["E"]=(z["E"].reshape(256,4,3,32)*signs[None,:,:,None]).reshape(1024,96)
+        return z
     if multi in ("bilateral","left"):
         z=expand(p,"walsh")
         z[multi]=mx.array(.25)

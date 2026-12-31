@@ -29,7 +29,7 @@ def basis(mode):
 
 def oracle(params,x,multi=False):
     condition=multi
-    if multi in ("bilateral","left"):
+    if multi in ("bilateral","left","signed"):
         multi="walsh"
     if multi in ("oct","xor8"):
         matrices=basis(multi)
@@ -66,6 +66,9 @@ def oracle(params,x,multi=False):
     def lag(a):
         return np.roll(a,1,1)*(np.arange(a.shape[1])>0)[None,:,None]
     e=p["E"]@p["Eproj"]
+    if condition=="signed":
+        e[1::2,32:64]*=-1
+        e[np.arange(len(e))&2!=0,64:]*=-1
     h=e[x]
     b,t,d=h.shape
     for i,s in enumerate("0123"):
@@ -165,6 +168,12 @@ def check(multi=False,cool=False,adamw=False):
         print("PASS decoupled AdamW and unmodified moments",flush=True)
     precision(p,x,multi)
     z=expand(p,multi)
+    if multi=="signed":
+        plain=expand(p,"walsh")
+        assert mx.array_equal(mx.abs(z["E"]),mx.abs(plain["E"])).item()
+        assert mx.abs(predict(z,x)-predict(plain,x)).max().item()>1e-7
+        assert np.linalg.matrix_rank(np.asarray(z["E"]))==96
+        print("PASS signed tied embedding magnitudes, rank and intervention",flush=True)
     pr=predict(z,x)
     if multi in ("bilateral","left"):
         plain=expand(p,"walsh")
@@ -217,7 +226,7 @@ def check(multi=False,cool=False,adamw=False):
     for k in p:
         compare(g[k],h[k],8e-6,3e-3)
         assert mx.abs(g[k]).max().item()>0,k
-    name={"bilateral":"R125","left":"R126","oct":"R121","xor8":"R122","metal":"R118","compact":"R117","walsh":"R115","local":"R114","heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
+    name={"signed":"R127","bilateral":"R125","left":"R126","oct":"R121","xor8":"R122","metal":"R118","compact":"R117","walsh":"R115","local":"R114","heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
     if cool=="higher":
         name="R119"
     if multi=="metal" and cool is True:
@@ -232,6 +241,8 @@ def measure(p,*args,multi=False):
 
 
 def config(name):
+    if name=="r127":
+        return "signed",True,False
     if name in ("r125","r126"):
         return ("bilateral" if name=="r125" else "left"),True,False
     if name in ("r121","r122"):

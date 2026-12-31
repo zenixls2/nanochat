@@ -42,3 +42,42 @@ R125 minus each comparator on 45 paired contiguous validation blocks
 require upper 95% limits below zero against both R115 and R126.
 These intervals cover resampled text blocks on a reused development
 split, excluding training-seed and architecture-selection uncertainty.
+
+## Results
+
+All three guarded jobs passed, including independent reload and scoring.
+
+| Model | BPB | Training seconds | Sampled worker RSS MiB |
+|---|---:|---:|---:|
+| R104full | 1.901404381 | 519.45 | 527.4 |
+| R115 | 2.095768672 | 583.99 | 406.1 |
+| R125 | 2.097267709 | 655.47 | 411.2 |
+| R126 | 2.098872892 | 641.48 | 412.0 |
+
+R125 minus R104: +0.195863 [0.188032, 0.204013], 0/45 blocks won.
+Against R115: +0.001499 [−0.002490, 0.005295], 18/45.
+Against R126: −0.001605 [−0.006277, 0.002953], 22/45.
+Both placement criteria failed. Max TV against FP64 for R125 and R126
+was 2.436e−6 and 2.536e−6, respectively, with zero top-token changes
+on the first 512 validation positions. All four scored 0/2048 on
+unrestricted R87. Training seconds exclude validation and restarts.
+
+## R127: signed tied embeddings
+
+Return to R115. Split the 96 columns of AB into equal thirds; multiply
+the last two blocks by row signs from token ID bits 0 and 1 respectively.
+This preserves each row norm and can raise rank from 40 to 96: let all
+three projection blocks select the first 32 coordinates and repeat each
+of 32 independent coordinate rows four times in A. Within each quartet
+the constant and two sign vectors are orthogonal. Each token still has
+only 40 free coordinates. Retain the training protocol above, measure
+rank and spectral participation and compare against R115 and R104.
+
+Both guarded jobs passed. Training took 594.66 s (407.1 MiB sampled
+worker RSS). Reloaded rank at relative tolerance 1e−5 rose from 40
+to 96 and participation from 8.757 to 12.109 (R104: 96 and 10.673).
+BPB rose to 2.101245400, +0.005477 [0.001116, 0.009916] vs R115
+and +0.199841 [0.191888, 0.208262] vs R104. R127 won 16/45 and
+0/45 blocks respectively. FP64 max TV was 4.822e−6 with zero
+top-token changes on 512 positions. Unrestricted R87: 0/2048.
+The higher embedding rank was achieved but did not improve BPB.
