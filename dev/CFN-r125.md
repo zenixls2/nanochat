@@ -81,3 +81,30 @@ and +0.199841 [0.191888, 0.208262] vs R104. R127 won 16/45 and
 0/45 blocks respectively. FP64 max TV was 4.822e−6 with zero
 top-token changes on 512 positions. Unrestricted R87: 0/2048.
 The higher embedding rank was achieved but did not improve BPB.
+
+## R128 training loss partition and R129 allocation
+
+`scripts/cfn128.py` samples one training batch every 750 updates.
+On these 131,072 already-seen targets, frozen R115 minus R104 was
+0.190405 BPB. Nearest matching token within 7 positions, farther
+away in the window, or absent contributed 0.006883, 0.027468 and
+0.156054 BPB respectively. The absent category accounts for 82.8%
+of targets and 82.0% of excess bits. This offers little evidence for
+a deficit specific to retrieving repeated tokens. The categories are
+computed after prediction, and the diagnostic never reads validation.
+
+R129 tests an alternative allocation in R115's local SwiGLU, shared by
+both prediction branches. Reducing each group's width from 48 to 30
+releases 8 × 3 × 12 × 18 = 5,184 weights, funding 18 independent
+96-input, 96-output SwiGLU units. Concatenate the 240 structured and
+18 independent units for training, and calculate them separately in
+the FP64 oracle. Reuse seed-107 draws and rescale the down projection
+for the changed fan-in. The remaining layers, stream and schedule
+match R115. The experiment varies both sharing and hidden width.
+
+R128, R129 and the separate R129 reload passed their guarded checks.
+R129 took 582.48 s, sampled RSS 412.3 MiB. Reload: 2.103088397 BPB,
++0.007320 [0.002223, 0.012137] vs R115 and +0.201684 [0.193898,
+0.209934] vs R104. It won 14/45 and 0/45 blocks respectively. FP64
+max TV 2.591e−6, zero top-token changes on 512 positions. R87 unrestricted
+0/2048. Retain R115 as the compact quality baseline.

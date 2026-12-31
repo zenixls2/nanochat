@@ -23,10 +23,25 @@ def initial(multi=False):
             p["clock"+s]=mx.linspace(-4.,1.,16)
     if multi=="compact":
         p["byte_bias"]=mx.zeros((256,))
+    if multi=="hybrid":
+        # Reuse the exact seed-107 draws; match per-entry variance after expansion.
+        up=p["glu0"].reshape(8,12,2,48)
+        p["glu0"]=up[:,:,:,:30].reshape(8,12,60)
+        p["free_up"]=up[:,:,:,30:].reshape(96,36)/8**.5
+        down=p["down0"]*(384/258)**.5
+        p["down0"]=down[:,:30]
+        p["free_down"]=down[:,30:].swapaxes(0,1).reshape(18,96)/8**.5
     return p
 
 
 def expand(p,multi=False,*,dense=False):
+    if multi=="hybrid":
+        z=expand(p,"walsh")
+        a,b=mx.split(z["glu0"],2,-1)
+        c,d=mx.split(p["free_up"],2,-1)
+        z["glu0"]=mx.concatenate([a,c,b,d],-1)
+        z["down0"]=mx.concatenate([z["down0"],p["free_down"]],0)
+        return z
     if multi=="signed":
         z=expand(p,"walsh")
         signs=mx.array([[1,1,1],[1,-1,1],[1,1,-1],[1,-1,-1]],mx.float32)

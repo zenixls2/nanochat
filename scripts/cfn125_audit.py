@@ -1,4 +1,4 @@
-"""Paired comparison of four fixed language-only endpoints."""
+"""Paired comparisons of fixed language-only endpoints."""
 from pathlib import Path
 import sys
 import torch
@@ -9,8 +9,11 @@ from scripts.cfn107_audit import load
 from scripts.srn_r102_audit import evaluate, validation, graphs, restore, outcomes, report
 
 
-def main(data, bilateral, left=None):
-    candidates = [("r127",bilateral)] if left is None else [("r125",bilateral),("r126",left)]
+def main(data, pin, control=None):
+    if control in (None,"r129"):
+        candidates = [(control or "r127",pin)]
+    else:
+        candidates = [("r125",pin),("r126",control)]
     torch.set_num_threads(4)
     mx.set_cache_limit(48<<20)
     wide.check()
@@ -37,7 +40,7 @@ def main(data, bilateral, left=None):
             assert sum(a.size for a in p.values()) == 122144
             cfn.precision(p,x,mode)
             z = cfn.expand(p,mode)
-        if left is None:
+        if len(candidates)==1:
             sv = np.linalg.svd(np.asarray(z["E"],dtype=float),compute_uv=False)
             print(name,"rank @1e-5",sum(sv>sv[0]*1e-5),"participation",
                   (sv**2).sum()**2/(sv**4).sum())

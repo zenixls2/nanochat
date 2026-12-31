@@ -29,7 +29,7 @@ def basis(mode):
 
 def oracle(params,x,multi=False):
     condition=multi
-    if multi in ("bilateral","left","signed"):
+    if multi in ("bilateral","left","signed","hybrid"):
         multi="walsh"
     if multi in ("oct","xor8"):
         matrices=basis(multi)
@@ -98,8 +98,12 @@ def oracle(params,x,multi=False):
             if condition=="bilateral":
                 readout*=b_gate
             h=h+readout
-        a,c=np.split(mul(norm(h),"glu"+s,i),2,-1)
+        before=norm(h)
+        a,c=np.split(mul(before,"glu"+s,i),2,-1)
         h=h+mul(a*sig(a)*c,"down"+s).reshape(b,t,d)
+        if condition=="hybrid" and i==0:
+            ag,cg=np.split(before@p["free_up"],2,-1)
+            h=h+(ag*sig(ag)*cg)@p["free_down"]
         if i==0:
             local=norm(h)
     f=norm(h)
@@ -168,6 +172,11 @@ def check(multi=False,cool=False,adamw=False):
         print("PASS decoupled AdamW and unmodified moments",flush=True)
     precision(p,x,multi)
     z=expand(p,multi)
+    if multi=="hybrid":
+        assert z["glu0"].shape==(96,516) and z["down0"].shape==(258,96)
+        zero=expand(dict(p,free_down=mx.zeros_like(p["free_down"])),multi)
+        assert mx.abs(predict(z,x)-predict(zero,x)).max().item()>1e-7
+        print("PASS independent local units and intervention",flush=True)
     if multi=="signed":
         plain=expand(p,"walsh")
         assert mx.array_equal(mx.abs(z["E"]),mx.abs(plain["E"])).item()
@@ -226,7 +235,7 @@ def check(multi=False,cool=False,adamw=False):
     for k in p:
         compare(g[k],h[k],8e-6,3e-3)
         assert mx.abs(g[k]).max().item()>0,k
-    name={"signed":"R127","bilateral":"R125","left":"R126","oct":"R121","xor8":"R122","metal":"R118","compact":"R117","walsh":"R115","local":"R114","heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
+    name={"hybrid":"R129","signed":"R127","bilateral":"R125","left":"R126","oct":"R121","xor8":"R122","metal":"R118","compact":"R117","walsh":"R115","local":"R114","heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
     if cool=="higher":
         name="R119"
     if multi=="metal" and cool is True:
@@ -241,6 +250,8 @@ def measure(p,*args,multi=False):
 
 
 def config(name):
+    if name=="r129":
+        return "hybrid",True,False
     if name=="r127":
         return "signed",True,False
     if name in ("r125","r126"):
