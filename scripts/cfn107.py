@@ -8,7 +8,7 @@ from scripts.cfn105_train import shared,train,score,shifted,compare,predict
 from nanochat.cfn_grouped import Grouped,initial,expand,objective
 
 
-from nanochat.cfn_grouped import ValueWalsh,SparseFFN,sparse_edges,sparse_map
+from nanochat.cfn_grouped import ValueWalsh,SparseFFN,sparse_edges,sparse_map,SelectiveDecay,FixedDecay
 
 
 def sparse_reference(p):
@@ -132,6 +132,19 @@ def oracle(params,x,multi=False):
             for qq,kk,delta,off,val,bias in zip(*[np.split(a,4 if multi in (True,"heads") else 1,-1)
                     for a in (q,k,dt,o,v,p["clock"+s])]):
                 kk=sig(kk)
+                if isinstance(condition,(SelectiveDecay,FixedDecay)):
+                    rate=np.exp(-.5*kk**4) if isinstance(condition,SelectiveDecay) else np.full_like(kk,np.exp(-1/32))
+                    angle=3.12*sig(delta+bias)
+                    state=np.zeros((b,16,96),complex)
+                    energy=np.zeros((b,16))
+                    rows=[]
+                    for j in range(t):
+                        state=state*(rate[:,j]*np.exp(1j*angle[:,j]))[...,None]+kk[:,j,:,None]*val[:,j,None,:]
+                        energy=energy*rate[:,j]**2+kk[:,j]**2
+                        w=soft(qq[:,j])*np.exp(1j*3.14159265*np.tanh(off[:,j]))/np.sqrt(1+energy)
+                        rows.append((state*w[...,None]).real.sum(1))
+                    chunks.append(np.stack(rows,1))
+                    continue
                 qq=soft(qq)/np.sqrt(1+np.cumsum(kk*kk,1))
                 theta=np.cumsum(3.12*sig(delta+bias),1)
                 phi=theta+3.14159265*np.tanh(off)
@@ -237,6 +250,10 @@ def check(multi=False,cool=False,adamw=False):
         table=np.asarray(z["E"])
         np.testing.assert_array_equal(table[mask],np.asarray(p["head"]))
         assert np.linalg.matrix_rank(table)==96
+        if isinstance(multi,(SelectiveDecay,FixedDecay)):
+            plain=expand(p,bytes(multi))
+            assert mx.max(mx.abs(predict(plain,x)-predict(z,x))).item()>1e-7
+            print("PASS FP64 recurrent field and retention intervention",type(multi).__name__,flush=True)
         if isinstance(multi,SparseFFN):
             expected=sparse_reference({k:np.asarray(v) for k,v in p.items()})
             for k,w in expected.items():
@@ -396,6 +413,8 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name in ("r140","r141"):
+        return (SelectiveDecay if name=="r140" else FixedDecay)(partition(data,"r133"))
     if name=="r139":
         return SparseFFN(partition(data,"r133"))
     if name=="r138":
@@ -424,7 +443,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):

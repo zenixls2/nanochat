@@ -261,3 +261,27 @@ partition. Reload BPB 2.090282362, +0.001248 vs R133 [−0.003519,0.006014],
 21/45 improved. Excess 9.411% [8.878%,9.887%] vs R131. Reject. Both
 guarded runs passed. FP64 max TV 1.876e−6, zero flips on 512 positions;
 R87 unrestricted 0, choice 522/2048, strict 0.
+
+## R140–141: write-dependent vs fixed retention
+
+Return to R133. R140 uses a per-channel retention r=exp(−k⁴/2)
+applied before writing, with k the sigmoid write gate. R141 fixes
+r=exp(−1/32), the same retention at k=0.5. With D(t,j) the product of
+retentions after j through t, each normalized channel has coefficients
+
+    D(t,j) k_j cos(φ_t−θ_j) / sqrt(1 + Σ_i D(t,i)² k_i²).
+
+Their squared norm is below one by cos²≤1. For writes j<l the relative
+amplitude acquires the factor D(l,j), trading distant history for reduced
+interference. The gate can change this ratio in R140.
+
+Let c be cumulative negative log retention minus a channel-independent
+constant (16 for R140, 1 for R141). Use keys k exp(c) and divide queries
+by sqrt(exp(2c) + cumsum(k² exp(2c))). Multiplying numerator and
+denominator by exp(−c_t) gives the expression above. Centering bounds
+|c| by 16 at length 64. The extra expanded scalar marks the architecture;
+no new learned parameter. The FP64 oracle instead rotates a complex
+state and decays it by r, decays energy by r² and adds the current
+write. Test both against R133 and each other, retaining the same final
+checkpoint rule. Require R140 ≤2.070271 and paired 95% upper bounds
+below zero against both R133 and R141.

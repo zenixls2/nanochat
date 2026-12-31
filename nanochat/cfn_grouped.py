@@ -48,6 +48,14 @@ def initial(multi=False):
     return p
 
 
+class SelectiveDecay(bytes):
+    """R133 with write-dependent field retention."""
+
+
+class FixedDecay(bytes):
+    """R133 with constant field retention."""
+
+
 class SparseFFN(bytes):
     """R133 partition, independently trainable regular sparse projections."""
 
@@ -71,6 +79,8 @@ class ValueWalsh(bytes):
 
 def expand(p,multi=False,*,dense=False):
     twist=isinstance(multi,ValueWalsh)
+    retention=("selective" if isinstance(multi,SelectiveDecay) else
+               "fixed" if isinstance(multi,FixedDecay) else None)
     sparse=isinstance(multi,SparseFFN)
     edges=sparse_edges()
     if isinstance(multi,bytes) and len(multi)==256:
@@ -198,6 +208,8 @@ def expand(p,multi=False,*,dense=False):
                 for a in mx.split(src,[2,4,6,8],-1)],-1),i)
             z["read"+s]=diag(p["read"+s])
             z["clock"+s]=p["clock"+s].reshape(4,4) if multi in (True,"heads") else p["clock"+s]
+    if retention:
+        z[retention]=mx.array(1.)
     return z
 
 

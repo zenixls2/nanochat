@@ -24,7 +24,7 @@ def main(data,*extras):
     cfn.check(*cfn.config("r115"))
     modes={}
     for name,pin in extras:
-        if name in ("r133","r134","r135","r136","r138","r139"):
+        if name in ("r133","r134","r135","r136","r138","r139","r140","r141"):
             mask=cfn.partition(data,"r133" if name=="r135" else name)
             assert mask==(data/name/"head.bits").read_bytes()
             assert len(mask)==(256 if name=="r136" else 128)
@@ -72,12 +72,12 @@ def main(data,*extras):
         for other in ("r115","r104full"):
             print(extra[0],"minus",other)
             report(bits[extra[0]]-bits[other],lengths)
-    if len(extras)==2:
-        a,b=[item[0] for item in extras]
-        print(a,"minus",b)
-        report(bits[a]-bits[b],lengths)
+    for i,(a,_) in enumerate(extras):
+        for b,_ in extras[i+1:]:
+            print(a,"minus",b)
+            report(bits[a]-bits[b],lengths)
 
 
 if __name__=="__main__":
-    assert len(sys.argv) in (2,4,6)
+    assert len(sys.argv) in (2,4,6,8)
     main(Path(sys.argv[1]),*zip(sys.argv[2::2],sys.argv[3::2]))

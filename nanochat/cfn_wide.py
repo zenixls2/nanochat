@@ -24,7 +24,7 @@ def initial():
     return p
 
 
-def read(z,bias,mode):
+def read(z,bias,mode,retention=None):
     q,k,dt,offset,v=mx.split(z,[16,32,48,64],-1)
     if bias.ndim==2:
         b,t,_=z.shape
@@ -34,7 +34,15 @@ def read(z,bias,mode):
         q,k,dt,offset,v=map(split,(q,k,dt,offset,v))
         bias=mx.broadcast_to(bias[None],(b,*bias.shape)).reshape(b*heads,1,-1)
     k=mx.sigmoid(k)
-    q=mx.softmax(q,axis=-1)*mx.rsqrt(1+mx.cumsum(k*k,1))
+    if retention:
+        assert z.shape[1]<=64
+        cost=.5*mx.square(k*k) if retention=="selective" else mx.full(k.shape,1/32)
+        # A constant gauge cancels in q*k; keep |c| <= 16 for FP32 VJPs.
+        c=mx.cumsum(cost,1)-(16. if retention=="selective" else 1.)
+        k=k*mx.exp(c)
+        q=mx.softmax(q,axis=-1)*mx.rsqrt(mx.exp(2*c)+mx.cumsum(k*k,1))
+    else:
+        q=mx.softmax(q,axis=-1)*mx.rsqrt(1+mx.cumsum(k*k,1))
     theta=mx.cumsum(3.12*mx.sigmoid(dt+bias),1)
     phi=theta+3.14159265*mx.tanh(offset)
     if mode=="static":
@@ -70,7 +78,8 @@ def heads(p,x,mode="phase",*,embedding_delta=None):
     local=norm(h)
     for s in "123":
         u=norm(h)
-        history=read(u@p["src"+s],p["clock"+s],mode)
+        retention="selective" if "selective" in p else "fixed" if "fixed" in p else None
+        history=read(u@p["src"+s],p["clock"+s],mode,retention)
         prev=mx.pad(u[:,:-1],[(0,0),(1,0),(0,0)])
         if "bilateral" in p or "left" in p:
             scale=p["bilateral"] if "bilateral" in p else p["left"]
