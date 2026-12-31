@@ -48,12 +48,31 @@ def initial(multi=False):
     return p
 
 
+class SparseFFN(bytes):
+    """R133 partition, independently trainable regular sparse projections."""
+
+
+def sparse_map(weights,coords):
+    flat=mx.array((96*np.arange(384)[:,None]+coords).astype("i").ravel())
+    return mx.zeros((384*96,)).at[flat].add(weights.reshape(-1)).reshape(384,96)
+
+
+def sparse_edges():
+    rng=np.random.Generator(np.random.PCG64(139))
+    idx=(np.arange(96)[:,None]+np.arange(12))%96
+    for _ in range(4):
+        perms=np.array([[rng.permutation(96) for _ in range(3)] for _ in range(4)])
+        yield perms.transpose(1,0,2)[:,:,idx].reshape(3,384,12)
+
+
 class ValueWalsh(bytes):
     """R133 partition with a second Walsh sign on the value projection."""
 
 
 def expand(p,multi=False,*,dense=False):
     twist=isinstance(multi,ValueWalsh)
+    sparse=isinstance(multi,SparseFFN)
+    edges=sparse_edges()
     if isinstance(multi,bytes) and len(multi)==256:
         h,m=np.unpackbits(np.frombuffer(multi,np.uint8)).reshape(2,1024)
         assert h.sum()==128 and m.sum()==424 and not (h&m).any()
@@ -156,7 +175,13 @@ def expand(p,multi=False,*,dense=False):
         rotate=mx.array(np.kron(h,np.eye(12,dtype="f"))*(8**-.5))
     for i,s in enumerate("0123"):
         z["lag"+s]=shuffle(diag(p["lag"+s]),i)
-        if "up"+s in p:
+        if sparse:
+            coords=next(edges)
+            gate,value=mx.split(p["glu"+s],2,-1)
+            z["glu"+s]=mx.concatenate([sparse_map(w,coords[j]).T
+                                       for j,w in enumerate((gate,value))],1)
+            z["down"+s]=sparse_map(p["down"+s],coords[2])
+        elif "up"+s in p:
             z["up"+s],z["down"+s]=p["up"+s],p["down"+s]
         else:
             up=diag(p["glu"+s]).reshape(96,8,2,-1)

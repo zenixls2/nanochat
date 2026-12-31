@@ -8,7 +8,25 @@ from scripts.cfn105_train import shared,train,score,shifted,compare,predict
 from nanochat.cfn_grouped import Grouped,initial,expand,objective
 
 
-from nanochat.cfn_grouped import ValueWalsh
+from nanochat.cfn_grouped import ValueWalsh,SparseFFN,sparse_edges,sparse_map
+
+
+def sparse_reference(p):
+    rng=np.random.default_rng(139)
+    out={}
+    for s in "0123":
+        mats=np.zeros((3,384,96))
+        weights=np.stack([w.reshape(384,12) for w in
+                          (*np.split(p["glu"+s],2,-1),p["down"+s])])
+        for group in range(4):
+            for j in range(3):
+                perm=rng.permutation(96)
+                for i in range(96):
+                    row=group*96+i
+                    mats[j,row,np.roll(perm,-i)[:12]]=weights[j,row]
+        out["glu"+s]=mats[:2].reshape(768,96).T
+        out["down"+s]=mats[2]
+    return out
 
 
 def basis(mode):
@@ -37,6 +55,7 @@ def oracle(params,x,multi=False):
     if multi in ("oct","xor8"):
         matrices=basis(multi)
     p={k:np.asarray(v,dtype=np.float64) for k,v in params.items()}
+    sparse=sparse_reference(p) if isinstance(condition,SparseFFN) else {}
     def soft(a):
         e=np.exp(a-a.max(-1,keepdims=True))
         return e/e.sum(-1,keepdims=True)
@@ -45,6 +64,11 @@ def oracle(params,x,multi=False):
     def norm(a):
         return a/np.sqrt((a*a).mean(-1,keepdims=True)+1e-5)
     def mul(a,k,n=0):
+        if k in sparse:
+            v=a.reshape(*a.shape[:2],-1)@sparse[k]
+            if k.startswith("glu"):
+                v=v.reshape(*a.shape[:2],2,8,48).swapaxes(2,3)
+            return v.reshape(*a.shape[:2],8,-1)
         if multi=="dense131":
             return a@p[k]
         for _ in range(n):
@@ -213,6 +237,18 @@ def check(multi=False,cool=False,adamw=False):
         table=np.asarray(z["E"])
         np.testing.assert_array_equal(table[mask],np.asarray(p["head"]))
         assert np.linalg.matrix_rank(table)==96
+        if isinstance(multi,SparseFFN):
+            expected=sparse_reference({k:np.asarray(v) for k,v in p.items()})
+            for k,w in expected.items():
+                np.testing.assert_array_equal(np.asarray(z[k]),w)
+            probe=mx.arange(384*96,dtype=mx.float32).reshape(384,96)
+            for maps in sparse_edges():
+                for idx in maps:
+                    assert np.all(np.bincount(idx.ravel())==48)
+                    assert (np.diff(np.sort(idx),axis=1)>0).all()
+                    g=mx.grad(lambda w:(sparse_map(w,idx)*probe).sum())(mx.ones((384,12)))
+                    np.testing.assert_array_equal(np.asarray(g),96*np.arange(384)[:,None]+idx)
+            print("PASS sparse degrees, independent coordinate replay and adjoint",flush=True)
         if isinstance(multi,ValueWalsh):
             plain=expand(p,bytes(multi))
             for s in "0123":
@@ -360,6 +396,8 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name=="r139":
+        return SparseFFN(partition(data,"r133"))
     if name=="r138":
         return ValueWalsh(partition(data,"r133"))
     assert name in ("r133","r134","r136")
@@ -386,7 +424,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):

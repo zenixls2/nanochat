@@ -228,3 +228,36 @@ both adoption criteria missed. Keep R133 as control. Independent guarded
 training and audit passed, including unchanged gate, value magnitude,
 trace rank and FP64 comparison (512 positions, max TV 3.395e−6, no
 argmax changes). R87 unrestricted 0/2048, four-choice 533, strict 0.
+
+## R139: independent sparse SwiGLU
+
+Keep R133's embedding, routing and field maps. Each of four layers
+has 384 units, each with 12 independent gate inputs, 12 independent
+value inputs and 12 output links. Thus 66,848 + 4×384×36 = 122,144
+FP32 weights. For each layer and group of 96 units draw three separate
+permutations from PCG64(139). Unit j connects to the permuted indices
+(j+k) mod 96 for k=0,…,11. Each coordinate occurs 48 times per map.
+The coefficients retain their original initialization scale without
+the Walsh replication divisor. MLX scatters into dense GEMM operands;
+the parameter reduction does not imply sparse execution.
+
+At the all-ones normalized input, retain only the first group's k=0
+edges and set them to one. Up to permutations the FFN Jacobian is
+SiLU(1) I + SiLU′(1) P for a permutation P. Unequal coefficient
+magnitudes give invertibility. The determinant is analytic and nonzero
+somewhere, so independent continuous Gaussian initialization yields full
+rank almost surely there. This statement concerns the FFN after input
+normalization, at one point. It gives no loss guarantee.
+
+Use the original 48k replay, seed 107 and R133 optimizer. Require final
+reloaded BPB ≤2.070271 and a negative upper paired 95% bound vs R133.
+Check all twelve maps against independent row-wise permutation replay,
+verify regular degrees and scatter adjoints, then run the shared causal,
+FP64, phase, gradient and data checks.
+
+R139 SHA `1af3044052b2b44f917d35728482855d48d4c16e3d701395957bb753948d355c`.
+587.854 seconds, 420.4 MiB sampled worker RSS, 494,668 bytes including
+partition. Reload BPB 2.090282362, +0.001248 vs R133 [−0.003519,0.006014],
+21/45 improved. Excess 9.411% [8.878%,9.887%] vs R131. Reject. Both
+guarded runs passed. FP64 max TV 1.876e−6, zero flips on 512 positions;
+R87 unrestricted 0, choice 522/2048, strict 0.
