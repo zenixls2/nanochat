@@ -64,7 +64,15 @@ def heads(p,x,mode="phase",*,embedding_delta=None):
     for s in "123":
         u=norm(h)
         history=read(u@p["src"+s],p["clock"+s],mode)
-        h=h+mx.pad(u[:,:-1],[(0,0),(1,0),(0,0)])@p["lag"+s]+history@p["read"+s]
+        prev=mx.pad(u[:,:-1],[(0,0),(1,0),(0,0)])
+        if "bilateral" in p or "left" in p:
+            scale=p["bilateral"] if "bilateral" in p else p["left"]
+            history=history*(1+scale*mx.tanh(prev))
+            b=1+scale*mx.tanh(u)
+            out=(history@p["read"+s])*b if "bilateral" in p else (history*b)@p["read"+s]
+        else:
+            out=history@p["read"+s]
+        h=h+prev@p["lag"+s]+out
         h=h+ffn(p,h,s)
     f=norm(h)
     ab=.0001+.9998*mx.sigmoid(f@p["route"])

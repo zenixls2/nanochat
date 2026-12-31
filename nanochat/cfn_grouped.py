@@ -27,6 +27,10 @@ def initial(multi=False):
 
 
 def expand(p,multi=False,*,dense=False):
+    if multi in ("bilateral","left"):
+        z=expand(p,"walsh")
+        z[multi]=mx.array(.25)
+        return z
     if multi in ("metal","oct","xor8"):
         layout="plain" if multi=="metal" else multi
         if dense:

@@ -28,6 +28,9 @@ def basis(mode):
 
 
 def oracle(params,x,multi=False):
+    condition=multi
+    if multi in ("bilateral","left"):
+        multi="walsh"
     if multi in ("oct","xor8"):
         matrices=basis(multi)
     p={k:np.asarray(v,dtype=np.float64) for k,v in params.items()}
@@ -82,7 +85,16 @@ def oracle(params,x,multi=False):
                 phi=theta+3.14159265*np.tanh(off)
                 kernel=np.tril((qq[:,:,None]*kk[:,None]*np.cos(phi[:,:,None]-theta[:,None])).sum(-1))
                 chunks.append(kernel@val)
-            h=h+mul(np.concatenate(chunks,-1),"read"+s).reshape(b,t,d)
+            z=np.concatenate(chunks,-1)
+            if condition in ("bilateral","left"):
+                z*=1+.25*lag(np.tanh(u))
+                b_gate=1+.25*np.tanh(u)
+                if condition=="left":
+                    z*=b_gate
+            readout=mul(z,"read"+s).reshape(b,t,d)
+            if condition=="bilateral":
+                readout*=b_gate
+            h=h+readout
         a,c=np.split(mul(norm(h),"glu"+s,i),2,-1)
         h=h+mul(a*sig(a)*c,"down"+s).reshape(b,t,d)
         if i==0:
@@ -154,6 +166,13 @@ def check(multi=False,cool=False,adamw=False):
     precision(p,x,multi)
     z=expand(p,multi)
     pr=predict(z,x)
+    if multi in ("bilateral","left"):
+        plain=expand(p,"walsh")
+        compare(pr,predict(z,x,"scan"),5e-6,1e-4)
+        compare(predict(dict(z,**{multi:mx.array(0.)}),x),predict(plain,x),5e-6,0)
+        other="left" if multi=="bilateral" else "bilateral"
+        assert mx.abs(pr-predict(expand(p,other),x)).max().item()>1e-7
+        print("PASS conditional gate zero and placement interventions",multi,flush=True)
     if multi in ("walsh","compact","metal","oct","xor8"):
         direct=expand(p,multi,dense=True)
         for k,v in p.items():
@@ -198,7 +217,7 @@ def check(multi=False,cool=False,adamw=False):
     for k in p:
         compare(g[k],h[k],8e-6,3e-3)
         assert mx.abs(g[k]).max().item()>0,k
-    name={"oct":"R121","xor8":"R122","metal":"R118","compact":"R117","walsh":"R115","local":"R114","heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
+    name={"bilateral":"R125","left":"R126","oct":"R121","xor8":"R122","metal":"R118","compact":"R117","walsh":"R115","local":"R114","heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
     if cool=="higher":
         name="R119"
     if multi=="metal" and cool is True:
@@ -213,6 +232,8 @@ def measure(p,*args,multi=False):
 
 
 def config(name):
+    if name in ("r125","r126"):
+        return ("bilateral" if name=="r125" else "left"),True,False
     if name in ("r121","r122"):
         return ("oct" if name=="r121" else "xor8"),True,False
     if name=="r120":
