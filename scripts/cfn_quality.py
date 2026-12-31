@@ -12,7 +12,7 @@ prompts = ("What is the capital of France?", "Q: What is the capital of France?\
            "The capital of Japan is", "The sky is", "Two plus two equals")
 
 
-def run(p,tok):
+def run(p,tok,prompts=prompts):
     ids=[[1015]+tok.encode(q) for q in prompts]
     start=list(map(len,ids))
     assert max(start)+24<=64
