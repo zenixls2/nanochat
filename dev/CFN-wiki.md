@@ -27,3 +27,14 @@ windows: France 6810, Paris 5423, both 197, both and capital 0,
 paraphrases and cross-window spans and can include partial words. No inference
 about capacity in isolation. Training, audit and follow-up each passed a fresh
 integrity gate. Local logs: `H22/r22/r122{wiki,wikiaudit,wikivariants}.log`.
+
+`scripts/cfn_wiki_coverage.py` reproduced the training prefix SHA and
+counted 237,596,088 BPE tokens across both train shards (41.3744% used).
+Only one aligned 64-token window had all three whole words France, capital,
+Paris, starting at 144,450,688 outside the training budget. It conveys the
+relation by apposition. This misses paraphrases and cross-window evidence.
+Frozen prefix probabilities of ` Paris` after `The capital of {country} is`
+for France/Italy/Japan were 7.164/6.947/5.997 × 10⁻⁶ (Wiki);
+0.987/0.725/1.047 × 10⁻⁶ (ClimbMix). Each factor checked by cropped scan.
+This is offline likelihood, not free generation. Two independent integrity
+gates passed; see `H22/r22/r122coverage.log` and `r122triple.log`.
