@@ -61,7 +61,20 @@ def read(z,bias,mode,retention=None,channel_cost=None):
     return result
 
 
-def feed(p,h,s):
+def feed(p,h,s,u):
+    if "lag_pairs" in p or "same_pairs" in p:
+        from .srn_metal import glu
+        x=norm(h)
+        if "lag_pairs" in p:
+            window=mx.pad(u,[(0,0),(5,0),(0,0)])
+            taps=[window[:,5-i:5-i+u.shape[1]] for i in range(6)]
+            scale=p["lag_pairs"]
+        else:
+            taps=[x]*6
+            scale=p["same_pairs"]
+        zero=mx.zeros_like(x)
+        sides=mx.concatenate(taps[::2]+[zero]+taps[1::2]+[zero],-1)
+        return glu(x@p["glu"+s]+scale*sides)@p["down"+s]
     if "up"+s in p:
         a=norm(h)@p["up"+s]
         return (a*mx.sigmoid(a))@p["down"+s]
@@ -77,7 +90,7 @@ def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None):
     h=h+w[:,5:-1]@p["lag0"]
     for i in range(5):
         h=h+w[:,i:i+len(x)]*p["near"][i]
-    h=h+feed(p,h,"0")
+    h=h+feed(p,h,"0",n)
     local=norm(h)
     for s in "123":
         u=norm(h)
@@ -95,7 +108,7 @@ def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None):
         else:
             out=history@p["read"+s]
         h=h+prev@p["lag"+s]+out
-        h=h+feed(p,h,s)
+        h=h+feed(p,h,s,u)
     f=norm(h)
     ab=.0001+.9998*mx.sigmoid(f@p["route"])
     query=mx.stack([local@p["out"],f@p["other"]],-2)

@@ -352,3 +352,26 @@ rate. The calibrated constants are diagnostic only. Fresh guard,
 checkpoint and split verification, per-layer interventions, uniform
 equivalence, prefix and scan checks passed. Logs `r142.log`,
 `r142audit.log` and `r143.log` under `H22/r22`.
+
+## R144–145: interacting before position mixing
+
+Both start from the R140 architecture with fresh seed 107, 122,144
+FP32 parameters, identical training order and schedule, and a fixed
+48,000-step endpoint. R144 adds half the block's normalized input at
+lags 0,2,4 to the first three 96-wide slices of the SwiGLU gate, and
+lags 1,3,5 to the corresponding values. Missing history is zero.
+R145 uses the normalized post-mix vector at the current position for
+all six paths. Each of the four independently parameterized blocks
+keeps its last 96 hidden units untouched. No R142 tail correction.
+
+At the first block, consider the six normalized inputs as free
+variables with the raw residual fixed. Group the even and odd lags
+as x and y. A scalar output through F(Ax+By+c) has a mixed Hessian
+of rank at most 96. With learned gate and value projections zeroed,
+the new paths permit a diagonal mixed Hessian at zero with entries
+d_i/8 for a linear readout with nonzero coefficients d_i on all 288
+paired units. This is an existence result for the local operator.
+The training test requires BPB below 1.9014 and negative upper
+paired 95% bounds against both R104full and R145. The rolling check
+replays six inputs at the FFN boundary only; the full model is
+checked separately against a causal FP64 recurrence.

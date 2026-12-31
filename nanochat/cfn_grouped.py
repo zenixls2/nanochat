@@ -52,6 +52,14 @@ class SelectiveDecay(bytes):
     """R133 with write-dependent field retention."""
 
 
+class LagPairs(SelectiveDecay):
+    """Pre-mix adjacent input pairs in three 96-wide slices."""
+
+
+class SamePairs(SelectiveDecay):
+    """Matched post-mix bypass control."""
+
+
 class TailEvidence(SelectiveDecay):
     """R140 with two signed views of each tail output."""
 
@@ -84,6 +92,7 @@ class ValueWalsh(bytes):
 def expand(p,multi=False,*,dense=False):
     twist=isinstance(multi,ValueWalsh)
     evidence=isinstance(multi,TailEvidence)
+    pairs="lag_pairs" if isinstance(multi,LagPairs) else "same_pairs" if isinstance(multi,SamePairs) else None
     retention=("selective" if isinstance(multi,SelectiveDecay) else
                "fixed" if isinstance(multi,FixedDecay) else None)
     sparse=isinstance(multi,SparseFFN)
@@ -215,6 +224,8 @@ def expand(p,multi=False,*,dense=False):
             z["clock"+s]=p["clock"+s].reshape(4,4) if multi in (True,"heads") else p["clock"+s]
     if retention:
         z[retention]=mx.array(1.)
+    if pairs:
+        z[pairs]=mx.array(.5)
     if evidence:
         z["tail_mask"]=mx.array((1-mask).astype("f"))
     return z

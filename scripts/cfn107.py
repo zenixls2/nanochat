@@ -9,6 +9,7 @@ from nanochat.cfn_grouped import Grouped,initial,expand,objective
 
 
 from nanochat.cfn_grouped import ValueWalsh,SparseFFN,sparse_edges,sparse_map,SelectiveDecay,FixedDecay,TailEvidence
+from nanochat.cfn_grouped import LagPairs,SamePairs
 
 
 def sparse_reference(p):
@@ -168,6 +169,15 @@ def oracle(params,x,multi=False):
                 local=norm(h)
             continue
         a,c=np.split(mul(before,"glu"+s,i),2,-1)
+        if isinstance(condition,(LagPairs,SamePairs)):
+            a,c=a.copy(),c.copy()
+            for slot in range(6):
+                dst=(a,c)[slot%2]
+                shift=slot if isinstance(condition,LagPairs) else 0
+                src=u if isinstance(condition,LagPairs) else before
+                if shift<t:
+                    j=2*(slot//2)
+                    dst[:,shift:,j:j+2]+=.5*src[:,:t-shift].reshape(b,t-shift,2,48)
         if condition=="pair":
             c=np.stack([np.roll(c[:,:,g],-g,axis=-1) for g in range(8)],axis=2)
         h=h+mul(a*sig(a)*c,"down"+s).reshape(b,t,d)
@@ -255,6 +265,16 @@ def check(multi=False,cool=False,adamw=False):
     z=expand(p,multi)
     if isinstance(multi,bytes):
         mask=np.unpackbits(np.frombuffer(multi[:128],np.uint8)).astype(bool)
+        if isinstance(multi,(LagPairs,SamePairs)):
+            from nanochat.cfn_wide import feed
+            u=z["E"][x.T]
+            h=mx.roll(u,1,axis=-1)
+            whole=feed(z,h,"0",u)
+            steps=[feed(z,h[:,max(0,j-5):j+1],"0",u[:,max(0,j-5):j+1])[:,-1] for j in range(12)]
+            compare(whole[:,:12],mx.stack(steps,1),5e-6,1e-4)
+            other=expand(p,(SamePairs if isinstance(multi,LagPairs) else LagPairs)(multi))
+            assert mx.abs(whole-feed(other,h,"0",u)).max().item()>1e-5
+            print("PASS pair FFN rolling six-input replay and placement",flush=True)
         table=np.asarray(z["E"])
         np.testing.assert_array_equal(table[mask],np.asarray(p["head"]))
         assert np.linalg.matrix_rank(table)==96
@@ -428,6 +448,8 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name in ("r144","r145"):
+        return (LagPairs if name=="r144" else SamePairs)(partition(data,"r133"))
     if name=="r142":
         return TailEvidence(partition(data,"r133"))
     if name in ("r140","r141"):
@@ -460,7 +482,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):
