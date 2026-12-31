@@ -29,7 +29,7 @@ def basis(mode):
 
 def oracle(params,x,multi=False):
     condition=multi
-    if multi in ("bilateral","left","signed","hybrid","pair"):
+    if multi in ("bilateral","left","signed","hybrid","pair","silu72"):
         multi="walsh"
     if multi in ("oct","xor8"):
         matrices=basis(multi)
@@ -102,6 +102,12 @@ def oracle(params,x,multi=False):
                 readout*=b_gate
             h=h+readout
         before=norm(h)
+        if condition=="silu72":
+            a=before@p["up"+s]
+            h=h+(a*sig(a))@p["down"+s]
+            if i==0:
+                local=norm(h)
+            continue
         a,c=np.split(mul(before,"glu"+s,i),2,-1)
         if condition=="pair":
             c=np.stack([np.roll(c[:,:,g],-g,axis=-1) for g in range(8)],axis=2)
@@ -180,6 +186,17 @@ def check(multi=False,cool=False,adamw=False):
         print("PASS decoupled AdamW and unmodified moments",flush=True)
     precision(p,x,multi)
     z=expand(p,multi)
+    if multi=="silu72":
+        base=initial("walsh")
+        for k,v in initial(multi).items():
+            if not k.startswith(("up","down")):
+                assert mx.array_equal(v,base[k]).item(),k
+        for s in "0123":
+            assert z["up"+s].shape==(96,72) and z["down"+s].shape==(72,96)
+            alt=dict(z)
+            alt["up"+s]=mx.zeros_like(z["up"+s])
+            assert mx.max(mx.abs(predict(alt,x)-predict(z,x))).item()>1e-7
+        print("PASS independent SiLU interventions and matched non-FFN draws",flush=True)
     if multi=="pair":
         plain=expand(p,"walsh")
         assert mx.abs(predict(z,x)-predict(plain,x)).max().item()>1e-7
@@ -255,7 +272,7 @@ def check(multi=False,cool=False,adamw=False):
     for k in p:
         compare(g[k],h[k],8e-6,3e-3)
         assert mx.abs(g[k]).max().item()>0,k
-    name={"pair":"R130","hybrid":"R129","signed":"R127","bilateral":"R125","left":"R126","oct":"R121","xor8":"R122","metal":"R118","compact":"R117","walsh":"R115","local":"R114","heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
+    name={"silu72":"R132","pair":"R130","hybrid":"R129","signed":"R127","bilateral":"R125","left":"R126","oct":"R121","xor8":"R122","metal":"R118","compact":"R117","walsh":"R115","local":"R114","heads":"R112","lift":"R111","cyclic":"R110" if cool else "R109",True:"R108",False:"R107"}[multi]
     if cool=="higher":
         name="R119"
     if multi=="metal" and cool is True:
@@ -270,6 +287,8 @@ def measure(p,*args,multi=False):
 
 
 def config(name):
+    if name=="r132":
+        return "silu72",True,False
     if name=="r130":
         return "pair",True,False
     if name=="r129":

@@ -15,8 +15,12 @@ def initial(multi=False):
            near=w(5,96,.25),route=w(96,2,.2),out=mx.zeros((8,12,12)),other=mx.zeros((8,12,12)))
     for s in "0123":
         p["lag"+s]=block(12,12,.35)
-        p["glu"+s]=block(12,2*width)
-        p["down"+s]=block(width,12,.28)
+        if multi=="silu72":
+            p["up"+s]=w(96,72)
+            p["down"+s]=w(72,96,.28)
+        else:
+            p["glu"+s]=block(12,2*width)
+            p["down"+s]=block(width,12,.28)
         if s!="0":
             p["src"+s]=block(12,20,.65)
             p["read"+s]=block(12,12,.22)
@@ -35,6 +39,8 @@ def initial(multi=False):
 
 
 def expand(p,multi=False,*,dense=False):
+    if multi=="silu72":
+        multi="walsh"
     if multi=="pair":
         z=expand(p,"walsh")
         c,j=np.indices((8,48))
@@ -119,9 +125,12 @@ def expand(p,multi=False,*,dense=False):
         rotate=mx.array(np.kron(h,np.eye(12,dtype="f"))*(8**-.5))
     for i,s in enumerate("0123"):
         z["lag"+s]=shuffle(diag(p["lag"+s]),i)
-        up=diag(p["glu"+s]).reshape(96,8,2,-1).swapaxes(1,2).reshape(96,-1)
-        z["glu"+s]=shuffle(rotate@up if multi is True else up,i)
-        z["down"+s]=diag(p["down"+s])
+        if "up"+s in p:
+            z["up"+s],z["down"+s]=p["up"+s],p["down"+s]
+        else:
+            up=diag(p["glu"+s]).reshape(96,8,2,-1).swapaxes(1,2).reshape(96,-1)
+            z["glu"+s]=shuffle(rotate@up if multi is True else up,i)
+            z["down"+s]=diag(p["down"+s])
         if i:
             src=diag(p["src"+s]).reshape(96,8,20)
             z["src"+s]=shuffle(mx.concatenate([a.reshape(96,-1)

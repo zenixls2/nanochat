@@ -50,6 +50,13 @@ def read(z,bias,mode):
     return result
 
 
+def feed(p,h,s):
+    if "up"+s in p:
+        a=norm(h)@p["up"+s]
+        return (a*mx.sigmoid(a))@p["down"+s]
+    return ffn(p,h,s)
+
+
 def heads(p,x,mode="phase",*,embedding_delta=None):
     h=p["E"][x.T]
     if embedding_delta is not None:
@@ -59,7 +66,7 @@ def heads(p,x,mode="phase",*,embedding_delta=None):
     h=h+w[:,5:-1]@p["lag0"]
     for i in range(5):
         h=h+w[:,i:i+len(x)]*p["near"][i]
-    h=h+ffn(p,h,"0")
+    h=h+feed(p,h,"0")
     local=norm(h)
     for s in "123":
         u=norm(h)
@@ -73,7 +80,7 @@ def heads(p,x,mode="phase",*,embedding_delta=None):
         else:
             out=history@p["read"+s]
         h=h+prev@p["lag"+s]+out
-        h=h+ffn(p,h,s)
+        h=h+feed(p,h,s)
     f=norm(h)
     ab=.0001+.9998*mx.sigmoid(f@p["route"])
     z=mx.stack([local@p["out"],f@p["other"]],-2)@p.get("decoder",p["E"]).T

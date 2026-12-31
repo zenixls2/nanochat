@@ -83,3 +83,20 @@ R87 hits. Endpoint SHA-256:
 R130 ea869a7f4b6a506ca3e51358421f87000dd942a468943d113892311f908b64cb
 R131 14d0f25b0a6d6a14ea439346559418d143047177ed96a2b5c0f0c575a0ace3b4
 ```
+
+## R132-F: spend the same FFN budget on independent SiLU units
+
+Four layers × 72 units × (96 inputs + 96 outputs) = 55,296 parameters,
+exactly the R115 FFN budget. All other initial tensors were checked
+bitwise against R115. Each layer uses SiLU(norm(h) A) B; the original
+384 shared SwiGLU units per layer are removed. This changes activation,
+width and sharing together. The predeclared acceptance rule required the
+paired upper bound vs R115 to be negative.
+
+48,000 updates took 390.024 training seconds, 406.3 MiB peak sampled RSS,
+494,290 bytes in NPZ. Reload BPB 2.146559113; R115 delta +0.050790440
+[0.045462, 0.056430], 0/45 improved. Excess vs R131 12.357%
+[11.686%, 13.039%]. Reject this change. Guarded training and separate
+frozen audit passed. First 512 positions FP64 max TV 3.075e-6 with
+zero argmax changes, R87 unrestricted 0/2048, four-choice 496/2048.
+SHA-256 `4bc439c414235ca9e81188c2c2a0c8835ae3601247b4d07e20833e39b1273679`.
