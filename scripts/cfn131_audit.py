@@ -24,7 +24,7 @@ def main(data,*extras):
     cfn.check(*cfn.config("r115"))
     modes={}
     for name,pin in extras:
-        if name in ("r133","r134","r135","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r149","r150","r152","r153","r154","r155","r156"):
+        if name in ("r133","r134","r135","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r149","r150","r152","r153","r154","r155","r156","r157","r158"):
             mask=cfn.partition(data,{"r135":"r133","r149":"r140"}.get(name,name))
             assert mask==(data/name/"head.bits").read_bytes()
             assert len(mask)==(256 if name in ("r136","r146") else 128)
@@ -79,6 +79,13 @@ def main(data,*extras):
             z=cfn.expand(p,mode)
         bits[name]=evaluate(name,lambda a:wide.predict(z,a),val,fixture)
         assert abs(bits[name].sum()/lengths.sum()-wide.score(z,val,3,16)[0])<2e-6
+        if name in ("r157","r158"):
+            plain=cfn.expand(p,cfn.SelectiveDecay(mode))
+            baseline=wide.predict(plain,x)
+            actual=wide.predict(z,x)
+            wide.compare(actual[:,:2],baseline[:,:2],6e-6,0)
+            assert mx.max(mx.abs(actual[:,2:]-baseline[:,2:])).item()>1e-6
+            print(name,"PASS no effect before two past positions, active afterwards")
         if name=="r156":
             angles=[v for k,v in p.items() if k.startswith("angle")]
             assert len(angles)==4 and all(mx.max(mx.abs(v)).item()>0 for v in angles)

@@ -50,6 +50,7 @@ def basis(mode):
 
 
 from nanochat.cfn_grouped import FreeDown,conjugate,Rotated,turn_groups
+from nanochat.cfn_grouped import PastProduct,PastMean
 
 
 def oracle(params,x,multi=False,features=None):
@@ -242,7 +243,13 @@ def oracle(params,x,multi=False,features=None):
                     dst[:,shift:,j:j+2]+=.5*src[:,:t-shift].reshape(b,t-shift,2,48)
         if condition=="pair":
             c=np.stack([np.roll(c[:,:,g],-g,axis=-1) for g in range(8)],axis=2)
-        h=h+mul(a*sig(a)*c,"down"+s).reshape(b,t,d)
+        hidden=a*sig(a)*c
+        if isinstance(condition,(PastProduct,PastMean)):
+            orig=np.tanh(hidden)
+            for j in range(2,t):
+                l,r=orig[:,j-2],orig[:,j-1]
+                hidden[:,j]+=.25*(l*r if isinstance(condition,PastProduct) else (l+r)/2)
+        h=h+mul(hidden,"down"+s).reshape(b,t,d)
         if condition=="hybrid" and i==0:
             ag,cg=np.split(before@p["free_up"],2,-1)
             h=h+(ag*sig(ag)*cg)@p["free_down"]
@@ -349,6 +356,23 @@ def check(multi=False,cool=False,adamw=False):
         p["delta"]=.1*mx.random.normal((224,4))
     precision(p,x,multi)
     z=expand(p,multi)
+    if isinstance(multi,(PastProduct,PastMean)):
+        from nanochat.cfn_wide import past_mix
+        product=isinstance(multi,PastProduct)
+        def ref_mix(v):
+            rows=[v[:,0],v[:,1]]
+            for j in range(2,8):
+                l,r=mx.tanh(v[:,j-2]),mx.tanh(v[:,j-1])
+                rows.append(v[:,j]+.25*(l*r if product else (l+r)/2))
+            return mx.stack(rows,1)
+        v=mx.random.normal((2,8,384))
+        f=lambda a:past_mix(a,product,.25)
+        compare(f(v),ref_mix(v),1e-6,0)
+        for n in range(1,9):
+            compare(f(v[:,:n])[:,-1],f(v)[:,n-1],1e-6,0)
+        grad=lambda fun:mx.grad(lambda a:(fun(a)**2).sum())(v)
+        compare(grad(f),grad(ref_mix),2e-6,1e-5)
+        print("PASS two-lag prefix and adjoint", "product" if product else "mean",flush=True)
     if isinstance(multi,bytes):
         mask=np.unpackbits(np.frombuffer(multi[:128],np.uint8)).astype(bool)
         if isinstance(multi,FrameOutput):
@@ -620,6 +644,8 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name in ("r157","r158"):
+        return (PastProduct if name=="r157" else PastMean)(partition(data,"r133"))
     if name=="r156":
         return Rotated(partition(data,"r133"))
     if name=="r155":
@@ -673,7 +699,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):

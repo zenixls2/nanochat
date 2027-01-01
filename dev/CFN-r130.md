@@ -660,3 +660,23 @@ gave 2.434342 (+0.356639 [0.343741, 0.369644]). Strong dependence,
 no clear gain over R140. First 512 positions FP64 max TV 4.119e−6,
 zero flips. R87 unrestricted 0/2048, four-choice 516, one choice-only
 strict group. Reused validation, single seed. Retain R153 as best point.
+
+## R157 and R158: interaction across two past positions
+
+Keep R140's weights, initialization and training budget. In each of the
+four independent layers let `z` be the SwiGLU output, `a=tanh(z[t-2])`,
+`b=tanh(z[t-1])`. Before the down projection add `a*b/4` (R157) or
+`(a+b)/8` (R158). Skip both corrections for the first two positions of
+each 64-token window. The cache has no document markers. The local
+branch now sees up to nine inputs. No additional fitted coefficients.
+
+On a grid of two independently varied past features with rows Z, the
+extra term for one output has matrix `Z diag(w) Zᵀ / 4`. Positive w
+and full row rank Z suffice for full rank; signed weights may cancel.
+The corresponding additive term has rank at most two. This argument
+covers only the added path at fixed layer inputs. Contextual features
+need not vary independently across positions.
+
+Compare fixed reloaded endpoints. Require R157 to beat R104 and R158
+with negative one-sided 97.5% upper bounds for both paired differences
+(45 contiguous blocks, 10,000 resamples). Also report R140 for context.

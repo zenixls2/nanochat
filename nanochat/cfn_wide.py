@@ -67,7 +67,21 @@ def coordinate_feed(x,a,b):
     return (v@b).swapaxes(0,1).reshape(x.shape)
 
 
+def past_mix(z,product,scale):
+    if z.shape[1]<=2:
+        return z
+    a=mx.tanh(z[:,:-1])
+    left,right=a[:,:-1],a[:,1:]
+    delta=left*right if product else .5*(left+right)
+    return z+mx.pad(scale*delta,[(0,0),(2,0),(0,0)])
+
+
 def feed(p,h,s,u):
+    if "past_product" in p or "past_mean" in p:
+        from .srn_metal import glu
+        key="past_product" if "past_product" in p else "past_mean"
+        z=glu(norm(h)@p["glu"+s])
+        return past_mix(z,key=="past_product",p[key])@p["down"+s]
     if "coord"+s in p:
         return coordinate_feed(norm(h),p["coord"+s],p["down"+s])
     if "lag_pairs" in p or "same_pairs" in p:

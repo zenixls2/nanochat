@@ -72,6 +72,14 @@ class SelectiveDecay(bytes):
     """R133 with write-dependent field retention."""
 
 
+class PastProduct(SelectiveDecay):
+    """Two-lag interaction before the down projection."""
+
+
+class PastMean(SelectiveDecay):
+    """Additive control with identical history."""
+
+
 class Rotated(SelectiveDecay):
     """Independent rotations of each Walsh output group."""
 
@@ -160,6 +168,7 @@ class ValueWalsh(bytes):
 
 
 def expand(p,multi=False,*,dense=False):
+    past="past_product" if isinstance(multi,PastProduct) else "past_mean" if isinstance(multi,PastMean) else None
     counter_rotate=isinstance(multi,CounterRotation)
     head_delta=isinstance(multi,HeadDelta)
     interleave=isinstance(multi,Interleave)
@@ -330,6 +339,8 @@ def expand(p,multi=False,*,dense=False):
         basis=np.cos(np.pi/96*np.arange(1,5)[:,None]*(np.arange(96)+.5))/np.sqrt(48)
         change=p["delta"]@mx.array(basis.astype("f"))
         z["decoder"]=embedding+mx.pad(change,[(0,800),(0,0)])[mx.array(order.astype("i"))]
+    if past:
+        z[past]=mx.array(.25)
     if retention:
         z[retention]=mx.array(1.)
     if pairs:
