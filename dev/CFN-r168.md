@@ -467,3 +467,42 @@ improved), +0.187914 vs R104 (0/45), 9.360% above R131. Reject.
 Changing hidden width from 384 to 96 confounds attribution to the scale
 constraint. Both guarded jobs passed; first 512 FP64 max TV 3.566e−6,
 zero flips. R87 vocabulary 0/2048, choice 492, strict zero.
+
+## R189: realized FFN parameter participation
+
+On 64 distinct training suffix documents (4,096 shifted positions), hold
+each FFN input fixed and measure its output derivative J with respect to
+the layer's 13,824 free coordinates. Use G=JᵀJ/4096. Estimate tr(G)²
+from distinct pairs of 128 shared Rademacher probes and tr(G²) from mean
+‖Gv‖². Their ratio can be biased. Guarded finite differences and the
+quadratic form identity passed. The 64-probe prefix was a sensitivity check.
+
+| FFN | Input source | layer 0 | 1 | 2 | 3 |
+|---|---|---:|---:|---:|---:|
+| R161 | R161 |1926|3040|4133|2076|
+| R188 | R161 |1041|1418|1769|760|
+| R161 | R188 |3418|3072|3712|2380|
+| R188 | R188 |666|900|736|232|
+
+R188 has lower participation in all matched comparisons. This statistic
+depends on scaling, coordinates and activations. The smallest singular
+values, exact rank and effect on language quality remain unresolved.
+
+## R190: condition down updates at initialization
+
+Use the original first shifted training batch at seed 107. For each R161
+FFN form the 384-dimensional down design Gram G shared by 12 columns.
+With μ=tr(G)/384 and LLᵀ=G/μ+0.1I, set F=L⁻ᵀ. Applying Adam to Fᵀ∇W
+then folding the update through F implements W=FΘ in exact arithmetic.
+The transformed Gram has eigenvalues μλ/(λ+0.1μ). Initial participation
+rose from 321/334/329/333 to 383.4/383.5/383.5/383.5 per column.
+These are initial, down-only statistics. The four fixed maps occupy
+2.25 MiB during training. Export only original R161 coordinates. Require
+negative paired 95% upper bound vs R161 at the 48,000-step endpoint.
+
+Reject: reloaded 2.073262756 BPB, +0.004255 [0.000159,0.008507] vs
+R161 (17/45 improved), +0.171858 vs R104 (0/45), +8.520% vs R131.
+600.78 s, 602.8 MiB sampled RSS. Training and separate reload guards
+passed. First 512 FP64 max TV 2.505e−6, zero flips. R87 unrestricted
+0/2048, choice 488, strict zero. Initial conditioning did not predict
+better BPB; persistence of the spectral change was not measured.

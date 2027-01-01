@@ -61,7 +61,7 @@ def gf_routes():
     return mx.array([[i^product(r,i//48) for i in range(384)] for r in range(8)])
 
 
-def oracle(params,x,multi=False,features=None):
+def oracle(params,x,multi=False,features=None,inputs=None):
     condition=multi
     if isinstance(multi,bytes) or multi in ("bilateral","left","signed","hybrid","pair","silu72"):
         multi="walsh"
@@ -257,6 +257,8 @@ def oracle(params,x,multi=False,features=None):
                 readout*=b_gate
             h=h+readout
         before=norm(h)
+        if inputs is not None:
+            inputs.append(before.copy())
         if "global"+s in p:
             a=before@p["global"+s]
             chunks=np.split(before,4,-1)
