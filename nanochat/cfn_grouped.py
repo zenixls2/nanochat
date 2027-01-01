@@ -33,7 +33,10 @@ def initial(multi=False):
             p["delta"]=mx.zeros((224,4))
     for s in "0123":
         p["lag"+s]=block(12,12,.35)
-        if getattr(multi,"unit_read",False):
+        if getattr(multi,"ring207",False):
+            p["ring"+s]=w(48,96)
+            p["down"+s]=w(96,96,.28)
+        elif getattr(multi,"unit_read",False):
             p["global"+s]=w(96,96)
             p["cross"+s]=w(24,24,.5,(4,))
             p["down"+s]=w(24,24,.28/1.25**.5,(4,))
@@ -332,7 +335,14 @@ def expand(p,multi=False,*,dense=False):
         rotate=mx.array(np.kron(h,np.eye(12,dtype="f"))*(8**-.5))
     for i,s in enumerate("0123"):
         z["lag"+s]=shuffle(diag(p["lag"+s]),i)
-        if "global"+s in p:
+        if "ring"+s in p:
+            r,c=np.indices((96,96))
+            lag=(r-c-1)%96
+            ids=mx.array(np.where(lag<48,lag*96+c,4608).astype("i"))
+            gate=mx.pad(p["ring"+s].reshape(-1),[(0,1)])[ids]
+            z["glu"+s]=mx.concatenate([gate,mx.eye(96)],1)
+            z["down"+s]=p["down"+s]
+        elif "global"+s in p:
             # Rows are inputs, columns hidden units. Reuse each diagonal
             # coefficient for the corresponding input in the next group.
             r,c=np.indices((96,96))

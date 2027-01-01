@@ -297,6 +297,12 @@ def oracle(params,x,multi=False,features=None,inputs=None):
             if i==0:
                 local=norm(h)
             continue
+        if "ring"+s in p:
+            a=sum(np.roll(before,-j,-1)*w for j,w in enumerate(p["ring"+s],1))
+            h=h+(before*a*sig(a))@p["down"+s]
+            if i==0:
+                local=norm(h)
+            continue
         if "global"+s in p:
             a=before@p["global"+s]
             chunks=np.split(before,4,-1)
@@ -570,6 +576,21 @@ def check(multi=False,cool=False,adamw=False):
                         return (w*w).sum()
                     compare(mx.grad(energy)(p[k]),2*p[k],1e-6,1e-5)
             print("PASS R191 pair budget, support and isometric adjoints",flush=True)
+        if getattr(multi,"ring207",False):
+            eye=np.eye(96)
+            pairs=eye+np.roll(eye,1,axis=1)
+            for s in "0123":
+                q=p["ring"+s]
+                assert q.size+p["down"+s].size==13824
+                gate,value=np.split(np.asarray(z["glu"+s]),2,axis=1)
+                np.testing.assert_array_equal(value,eye)
+                np.testing.assert_array_equal((pairs@gate)*pairs,np.diag(np.asarray(q)[0]))
+                assert np.all(np.asarray(q)[0]!=0)
+                def energy(w):
+                    g=expand({**p,"ring"+s:w},multi)["glu"+s][:,:96]
+                    return (g*g).sum()
+                compare(mx.grad(energy)(q),2*q,1e-6,0)
+            print("PASS R207 ring support, interpolation and adjoint",flush=True)
         if getattr(multi,"unit_read",False):
             for s in "0123":
                 assert sum(p[k+s].size for k in ("global","cross","down"))==13824
@@ -1127,6 +1148,10 @@ def partition(data,name):
         mode=partition(data,"r161")
         mode.pair191=True
         mode.mix194=name=="r194"
+        return mode
+    if name=="r207":
+        mode=partition(data,"r161")
+        mode.ring207=True
         return mode
     if name=="r188":
         mode=partition(data,"r161")

@@ -815,3 +815,22 @@ dependence without a demonstrated improvement over retraining without it.
 Against R104 the gap was +0.166147 (0/45), and relative excess over R131
 was 8.221%. FP64 max TV 3.371e-6 on the first 512 positions, zero argmax
 changes. R87 unrestricted 0/2048, four-choice 481/2048, no strict groups.
+
+### R207 — ring gates with a fully independent down projection
+
+At each of four layers, unit i multiplies input i by SiLU of a learned
+projection of the next 48 coordinates modulo 96. The 4,608 gate weights
+leave 9,216 free down coefficients. On each adjacent pair of basis
+vectors summed together, only the earlier unit can fire. Nonzero first
+lags therefore permit interpolation of 96 arbitrary output vectors on
+these constructed points. This changes hidden width (384 to 96) and
+removes the cascade, so the effect of ring support alone is unidentified.
+
+Guarded `r207.log` and independent `r207audit.log` passed: seed 107,
+48,000 updates, 421.61 s, 424.2 MiB sampled peak RSS, SHA-256
+`b6c56211478901c8a41bd5c1bce3741b6298291caac100539f01c275c82ae8f8`.
+Reload 2.087974170 BPB, +0.021918 vs R204 [0.017165, 0.026469], 6/45
+blocks improved, +0.186570 vs R104 with zero wins. FP64 first 512 max
+TV 2.237e-6, zero flips. R87 unrestricted 0/2048, choice 499/2048,
+zero strict groups. Reject for quality despite 38.9% shorter training;
+skip seed 202.
