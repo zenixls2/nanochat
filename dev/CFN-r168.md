@@ -882,3 +882,28 @@ demonstrate parity or better under this recipe. Otherwise inconclusive.
 This measures the combined effect of releasing constraints and changing
 Adam coordinates. It cannot bound all possible compressed FFNs or
 qualify as a validation result.
+
+R209 passed the guard and all six path checks. Peak sampled RSS 461.5 MiB.
+
+|Seed|R204|U|R104 architecture|U minus R104 (97.5%)|
+|---|---:|---:|---:|---|
+|107|2.053903|1.943320|1.892558|+.050762 [.047972,.053846]|
+|202|2.059657|1.941048|1.895974|+.045073 [.042076,.048638]|
+
+Both comparisons pass the positive-gap rule. Releasing FFNs recovered
+68.5% and 72.5% of the observed gaps. The remaining gap includes all
+other architecture and schedule differences.
+
+## R212: output-only control
+
+R111 changed just the decoder transform; its rank-96 quadratic lift
+kept the original trainable count. Here start from R131 seed 107 with
+the same independent input table initialization, 384-wide FFNs, Adam
+schedule and training suffix protocol as above. A uses native 40-column
+output, B appends zero projection columns and fixed Gaussian decoder
+columns, C learns those same extra columns. B and C both multiply at
+width 96. The 56 extra directions cost 68,096 trainable FP32 entries
+in C (785,104 total); A and B learn 717,008. Report B−A for arithmetic
+and C−B for capacity plus optimizer coordinates, paired 97.5% intervals
+as above. Require C−B upper bound below zero for a positive screen.
+All shared weights train; only initialization is held equal. No export.
