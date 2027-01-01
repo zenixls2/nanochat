@@ -192,3 +192,26 @@ Independent FP64 output check on 512 positions: max TV 3.5721e-6,
 zero argmax changes. R87 unrestricted 0/2048, choice 498/2048,
 both strict 0/512. Reject; skip the frequency control. This tests only
 the first-layer joint gate/value permutation with a fixed down map.
+
+## R176–177: continuous gains with fixed channel assignments
+
+Keep R161's 122,144 learned FP32 values and all four FFN layouts.
+In the first FFN only, let x be the normalized causal input. Multiply
+each consecutive pair of 48-channel hidden groups by cos θ ± sin θ.
+R176 uses θ_k = (π/16)tanh x_k for k = 0,...,3. R177 fixes all four
+angles to π/16. R161 is the zero-angle control. Gradients in R176
+include the dependence on x; no learned routing weights are added.
+
+Each down coefficient appears once in each group with magnitude factor
+1/√8 and disjoint support from the other coefficients. The inner product
+of its effective columns for x,y is the mean of cos(θ_k(x)−θ_k(y)):
+the two cross terms cancel inside each pair. Thus fixed-input expansion
+is isometric and the cross-input inner product is at least cos(π/8).
+This concerns the linear map from coefficients to effective weights,
+not the Jacobian of the entire FFN or the independence of its features.
+
+Use seed 107 and the same 48,000 updates. Compare the final R176
+checkpoint against both controls on the same 45 blocks using 10,000
+paired resamples. Require both two-sided 97.5% intervals below zero
+for adoption (Bonferroni within this experiment only). This comparison
+does not account for seed variability or repeated development-set use.

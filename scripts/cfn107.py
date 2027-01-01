@@ -301,6 +301,12 @@ def oracle(params,x,multi=False,features=None):
         if condition=="pair":
             c=np.stack([np.roll(c[:,:,g],-g,axis=-1) for g in range(8)],axis=2)
         hidden=a*sig(a)*c
+        if i==0 and hasattr(condition,"amplitude"):
+            theta=np.tanh(before[...,:4])*np.pi/16
+            if condition.amplitude=="fixed_gain":
+                theta.fill(np.pi/16)
+            for g in range(8):
+                hidden[:,:,g]*=np.sqrt(2)*np.cos(theta[:,:,g//2,None]-(-1)**g*np.pi/4)
         if isinstance(condition,(PastProduct,PastMean)):
             orig=np.tanh(hidden)
             for j in range(2,t):
@@ -512,6 +518,25 @@ def check(multi=False,cool=False,adamw=False):
             assert np.all(diff[...,mask]==0) and diff[...,~mask].max()>1e-6
             assert diff.min()>-1e-6
             print("PASS R142 tail-only logit intervention",flush=True)
+        if hasattr(multi,"amplitude"):
+            from nanochat.cfn_wide import gains
+            v=np.array([[0.,1.,-1.,3.],[1.,-1.,2.,-3.]])
+            angle=z[multi.amplitude]
+            def pair(t):
+                return gains(t,angle,False)[...,0]
+            theta=np.tanh(v)*np.pi/16
+            amp=np.asarray(pair(mx.array(v.astype("f"))),float)
+            gram=np.cos(theta[:,None]-theta).mean(-1)
+            np.testing.assert_allclose(amp@amp.T/8,gram,atol=2e-7)
+            assert amp.min()>0 and gram.min()>=np.cos(np.pi/8)
+            d=mx.full((1,4),1e-5)
+            assert mx.abs(pair(d)-pair(-d)).max().item()<5e-6
+            grad=mx.grad(lambda t:pair(t)[:,::2].sum())(mx.array(v.astype("f")))
+            np.testing.assert_allclose(np.asarray(grad),np.pi/16*(1-np.tanh(v)**2)*
+                                       (np.cos(theta)-np.sin(theta)),atol=1e-7)
+            plain=expand(p,ByteEnds(multi,multi.ends))
+            assert mx.max(mx.abs(predict(z,x)-predict(plain,x))).item()>1e-7
+            print("PASS",multi.amplitude,"Gram, continuity, input gradient and intervention",flush=True)
         if hasattr(multi,"routes"):
             from nanochat.cfn_wide import route_id
             ids=np.asarray(multi.routes)
@@ -865,6 +890,10 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name in ("r176","r177"):
+        mode=partition(data,"r161")
+        mode.amplitude="adaptive_gain" if name=="r176" else "fixed_gain"
+        return mode
     if name=="r175":
         mode=partition(data,"r161")
         mode.routes=gf_routes()
@@ -980,7 +1009,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175","r176","r177") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):

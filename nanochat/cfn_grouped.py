@@ -183,6 +183,7 @@ class ValueWalsh(bytes):
 
 def expand(p,multi=False,*,dense=False):
     routes=getattr(multi,"routes",None)
+    amplitude=getattr(multi,"amplitude",None)
     donors=getattr(multi,"donors",None)
     origins=getattr(multi,"origins",None)
     shifts=getattr(multi,"shifts",None)
@@ -418,6 +419,8 @@ def expand(p,multi=False,*,dense=False):
         z["anchor"]=mx.concatenate([mx.zeros((384,)),mx.full((384,),.125)])
     if routes is not None:
         z["routes"]=routes
+    if amplitude:
+        z[amplitude]=mx.array(0.19634954084936207)
     if pairs:
         z[pairs]=mx.array(.5)
     if evidence:

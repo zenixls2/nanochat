@@ -87,7 +87,20 @@ def route_id(x):
     return mx.stop_gradient((a+2*b+4*c)[...,0])
 
 
+def gains(x,angle,fixed):
+    theta=angle*mx.ones_like(x[...,:4]) if fixed else angle*mx.tanh(x[...,:4])
+    a,b=mx.cos(theta),mx.sin(theta)
+    return mx.stack([a+b,a-b],-1).reshape(*x.shape[:-1],8,1)
+
+
 def feed(p,h,s,u):
+    if s=="0" and ("adaptive_gain" in p or "fixed_gain" in p):
+        from .srn_metal import glu
+        x=norm(h)
+        fixed="fixed_gain" in p
+        scale=gains(x,p["fixed_gain" if fixed else "adaptive_gain"],fixed)
+        y=glu(x@p["glu0"])
+        return (y.reshape(*x.shape[:-1],8,48)*scale).reshape(y.shape)@p["down0"]
     if s=="0" and "routes" in p:
         from .srn_metal import glu
         x=norm(h)

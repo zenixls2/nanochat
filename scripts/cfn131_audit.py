@@ -24,7 +24,7 @@ def main(data,*extras):
     cfn.check(*cfn.config("r115"))
     modes={}
     for name,pin in extras:
-        if name in ("r133","r134","r135","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r149","r150","r152","r153","r154","r155","r156","r157","r158","r159","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175"):
+        if name in ("r133","r134","r135","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r149","r150","r152","r153","r154","r155","r156","r157","r158","r159","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175","r176","r177"):
             mask=cfn.partition(data,{"r135":"r133","r149":"r140","r159":"r140"}.get(name,name))
             assert mask==(data/name/"head.bits").read_bytes()
             assert len(mask)==(256 if name in ("r136","r146") else 128)
@@ -132,6 +132,14 @@ def main(data,*extras):
         for b,_ in extras[i+1:]:
             print(a,"minus",b)
             report(bits[a]-bits[b],lengths)
+            if a=="r176" and b in ("r161","r177"):
+                assert modes[a]==modes[b]
+                ids=np.random.default_rng(96).integers(45,size=(10000,45))
+                diff=(bits[a]-bits[b]).reshape(45,-1).sum(1)
+                denom=lengths.reshape(45,-1).sum(1)
+                assert denom.sum()==262007 and (denom>0).all()
+                print("Bonferroni paired 97.5%",np.quantile(
+                    diff[ids].sum(1)/denom[ids].sum(1),[.0125,.9875]))
             if (a in ("r152","r153") and b=="r140") or (a=="r164" and b in ("r165","r161")):
                 assert modes[a]==modes[b]
                 head=np.unpackbits(np.frombuffer(modes[a],np.uint8))[val.numpy()].astype(bool)
