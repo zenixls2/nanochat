@@ -436,3 +436,10 @@ window per eligible document in the unused training suffix (684 documents
 reused from R182). Do not save models or score validation. Proceed only if
 the upper 95% paired document bootstrap bound (10,000 draws) for wide
 minus control is negative. The interval does not cover seed uncertainty.
+
+R187 stopped at the screen. Control 3.667693333 nats/token (1050.26 s),
+wide 3.669116693 (1067.00 s), paired difference +0.001423360
+[−0.00687138, +0.00981003], 335/684 documents improved. Neither benefit
+nor harm is resolved. The guard passed, including independent FP64
+rotation, control identity, intervention, causal scan gradients and
+suffix replay. Sampled worker peak 575.2 MiB. No validation BPB.
