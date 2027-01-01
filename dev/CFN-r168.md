@@ -159,3 +159,36 @@ R174 guarded training and independent audit passed. SHA256
 First 512 FP64 max TV 3.229e-6, zero flips. R87 unrestricted 0/2048,
 four-choice 509/2048, both strict 0/512. Reject. Local transfer at a
 frozen trained endpoint did not predict this from-scratch comparison.
+
+## R175: conditional sharing in the first FFN
+
+For an orthonormal expansion P with one column per eight coordinates,
+the mean squared bilinear error of 8PPᵀ−I divided by that of I is 7
+on independent isotropic probes (trace of the squared operator divided
+by ambient dimension). Actual hidden activations need not be isotropic.
+
+Keep R161 except for the first FFN. Use three signs of its normalized
+input to select r. For each Walsh replica c, permute each consecutive
+octet of gate and value channels by XOR with c·r in GF(8), modulus
+x³+x+1. Applying the same permutation after SwiGLU gives the exact
+result with one gather. The down projection stays fixed. For distinct
+routes r,s, c·(r+s) takes all eight values once as c varies. This changes
+which channels meet each down weight without adding trained coordinates.
+The 8×384 integer lookup is generated, costing 12 KiB at runtime.
+Check all route intersections and compare with a separate polynomial
+implementation before SwiGLU. Check hard decisions on all validation
+positions in FP64 with the expanded weights held fixed. Require the
+paired BPB interval against R161 to lie below zero before testing a
+frequency-matched control.
+
+R175 final SHA `c91d63cc3e9cd511252ccb8ed692592abfa191cae8e33fbfc706c9629915ccd0`.
+Training and reload passed separate guarded runs. 48,000 updates,
+637.28 s, sampled peak RSS 427.2 MiB. Reloaded BPB 2.082660201;
+vs R161 +.013653 [.008050,.019510], 11/45 improved; vs R104
++.181256 [.171328,.191626], 0/45 improved. Excess over R131 9.012%.
+Route counts 14536, 12755, 14240, 12891, 12517, 9333, 16443, 10965;
+zero route changes in 103680 positions at fixed expanded weights.
+Independent FP64 output check on 512 positions: max TV 3.5721e-6,
+zero argmax changes. R87 unrestricted 0/2048, choice 498/2048,
+both strict 0/512. Reject; skip the frequency control. This tests only
+the first-layer joint gate/value permutation with a fixed down map.

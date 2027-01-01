@@ -82,7 +82,17 @@ def past_mix(z,product,scale):
     return z+mx.pad(scale*delta,[(0,0),(2,0),(0,0)])
 
 
+def route_id(x):
+    a,b,c=mx.split((x[...,:3]>=0).astype(mx.int32),3,-1)
+    return mx.stop_gradient((a+2*b+4*c)[...,0])
+
+
 def feed(p,h,s,u):
+    if s=="0" and "routes" in p:
+        from .srn_metal import glu
+        x=norm(h)
+        y=glu(x@p["glu0"])
+        return mx.take_along_axis(y,p["routes"][route_id(x)],-1)@p["down0"]
     if "anchor" in p:
         from .srn_metal import glu
         return glu(norm(h)@p["glu"+s]+p["anchor"])@p["down"+s]

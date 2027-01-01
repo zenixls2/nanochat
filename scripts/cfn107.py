@@ -53,6 +53,14 @@ from nanochat.cfn_grouped import FreeDown,conjugate,Rotated,turn_groups
 from nanochat.cfn_grouped import PastProduct,PastMean,ByteEnds
 
 
+def gf_routes():
+    # Powers of the primitive element z modulo z^3+z+1.
+    powers=[1,2,4,3,6,7,5]
+    def product(a,b):
+        return powers[(powers.index(a)+powers.index(b))%7] if a and b else 0
+    return mx.array([[i^product(r,i//48) for i in range(384)] for r in range(8)])
+
+
 def oracle(params,x,multi=False,features=None):
     condition=multi
     if isinstance(multi,bytes) or multi in ("bilateral","left","signed","hybrid","pair","silu72"):
@@ -274,6 +282,11 @@ def oracle(params,x,multi=False,features=None):
                 local=norm(h)
             continue
         a,c=np.split(mul(before,"glu"+s,i),2,-1)
+        if i==0 and hasattr(condition,"routes"):
+            from scripts.cfn172 import mul as field_mul
+            rid=(before[:,:,:3]>=0).astype(int)@np.array([1,2,4])
+            idx=np.array([[[j^field_mul(r,g) for j in range(48)] for g in range(8)] for r in range(8)])
+            a,c=(np.take_along_axis(v,idx[rid],axis=-1) for v in (a,c))
         if getattr(condition,"anchored",False):
             c=c+1/8
         if isinstance(condition,(LagPairs,SamePairs)):
@@ -499,6 +512,20 @@ def check(multi=False,cool=False,adamw=False):
             assert np.all(diff[...,mask]==0) and diff[...,~mask].max()>1e-6
             assert diff.min()>-1e-6
             print("PASS R142 tail-only logit intervention",flush=True)
+        if hasattr(multi,"routes"):
+            from nanochat.cfn_wide import route_id
+            ids=np.asarray(multi.routes)
+            for r,row in enumerate(ids):
+                np.testing.assert_array_equal(row[row],np.arange(384))
+                for other in ids[:r]:
+                    diff=(row^other).reshape(8,48)
+                    np.testing.assert_array_equal(np.sort(diff,axis=0),np.broadcast_to(np.arange(8)[:,None],diff.shape))
+            probes=mx.array([[1. if r&(1<<i) else -1. for i in range(3)] for r in range(8)])
+            np.testing.assert_array_equal(np.asarray(route_id(probes)),np.arange(8))
+            assert route_id(mx.zeros((1,3))).item()==7
+            plain=expand(p,ByteEnds(multi,multi.ends))
+            assert mx.max(mx.abs(predict(z,x)-predict(plain,x))).item()>1e-7
+            print("PASS R175 GF(8) intersections, sign routes, FP64 permutation and intervention",flush=True)
         if hasattr(multi,"donors"):
             baseline=expand(p,ByteEnds(multi,multi.ends))
             for k in baseline:
@@ -838,6 +865,10 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name=="r175":
+        mode=partition(data,"r161")
+        mode.routes=gf_routes()
+        return mode
     if name=="r174":
         mode=partition(data,"r161")
         p=initial(mode)
@@ -949,7 +980,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):

@@ -24,7 +24,7 @@ def main(data,*extras):
     cfn.check(*cfn.config("r115"))
     modes={}
     for name,pin in extras:
-        if name in ("r133","r134","r135","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r149","r150","r152","r153","r154","r155","r156","r157","r158","r159","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174"):
+        if name in ("r133","r134","r135","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r149","r150","r152","r153","r154","r155","r156","r157","r158","r159","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175"):
             mask=cfn.partition(data,{"r135":"r133","r149":"r140","r159":"r140"}.get(name,name))
             assert mask==(data/name/"head.bits").read_bytes()
             assert len(mask)==(256 if name in ("r136","r146") else 128)
@@ -77,6 +77,27 @@ def main(data,*extras):
                         sv=np.linalg.svd(v,compute_uv=False)
                         print("R155",j,label,"rank",np.linalg.matrix_rank(v),"ratio",sv[-1]/sv[0])
             z=cfn.expand(p,mode)
+        if name=="r175":
+            from nanochat.cfn_wide import norm,route_id
+            counts=np.zeros(8,dtype=int)
+            flips=0
+            for batch in val.split(32):
+                inputs=wide.shifted(batch)[0]
+                h=z["E"][inputs.T]
+                padded=mx.pad(norm(h),[(0,0),(6,0),(0,0)])
+                a=h+padded[:,5:-1]@z["lag0"]
+                for j in range(5):
+                    a=a+padded[:,j:j+64]*z["near"][j]
+                ids=np.asarray(route_id(norm(a)))
+                counts+=np.bincount(ids.ravel(),minlength=8)
+                b=np.asarray(h,float)
+                u=b/np.sqrt(np.mean(b*b,-1,keepdims=True)+1e-5)
+                b[:,1:]+=u[:,:-1]@np.asarray(z["lag0"],float)
+                for j in range(5):
+                    b[:,6-j:]+=u[:,:j-6]*np.asarray(z["near"][j])
+                flips+=np.count_nonzero(ids!=((b[:,:,:3]>=0).astype(int)@[1,2,4]))
+            assert counts.sum()==103680
+            print("R175 route counts",counts,"FP64 expanded-weight route flips",flips)
         if name in ("r164","r165","r161"):
             tail=np.unpackbits(np.frombuffer(modes[name],np.uint8))==0
             print(name,"tail decoder rank",np.linalg.matrix_rank(np.asarray(z["decoder"])[tail]))
