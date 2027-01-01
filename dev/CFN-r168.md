@@ -766,3 +766,19 @@ steps each, synchronized per block, gave 14.906 vs 14.463 ms per step
 (medians), 32 wins, median speed ratio 1.03130 [1.02910, 1.03294].
 The bootstrap samples paired blocks in one session. This measures short
 run throughput; Adam can accumulate the observed FP32 differences.
+
+Full training and independent reload each passed fresh guards. Seed 107,
+48,000 steps: 689.876 s vs R200 713.234 s (3.28% less time, single runs),
+430.9 MiB sampled RSS, 494,668 bytes including the 128-byte partition.
+SHA-256 `988940a992938f64f9f75d6dd95bd44a4d7279ef799bc2cca44cac3c419b14b5`.
+Reload BPB 2.066055911. Paired block bootstrap on reused validation:
+
+| reference | R204 − reference | 95% interval | blocks won |
+|---|---:|---:|---:|
+| R200 | −0.000338 | [−0.004571,+0.003949] | 23/45 |
+| R161 | −0.002952 | [−0.007388,+0.001799] | 26/45 |
+| R104full | +0.164652 | [+0.156315,+0.173896] | 0/45 |
+
+Excess over R131 8.143% [7.652%,8.628%]. FP64 max TV 3.1934e−6,
+zero flips on the first 512 positions. R87 unrestricted 0/2048, choice
+492/2048, neither had a strict group. Adopt the layout for speed only.
