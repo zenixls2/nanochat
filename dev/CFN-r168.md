@@ -372,3 +372,19 @@ Both experiments reuse training documents and R161, with 10,000 paired
 resamples and Bonferroni correction within each experiment. Separate
 guard passes: `r183.log`, `r184.log`. No weights exported or validation
 scores computed. These local effects do not establish full-training BPB.
+
+## R185: output-space correction before Adam
+
+Use proposal B from the shared board. Keep R161 initialization, partition,
+architecture, data order, schedule and inference. Let H denote first FFN
+SwiGLU activations, G the dense down gradient, P the Walsh isometry and
+E = G − PPᵀG. Reuse H and the upstream derivative from the single training
+pass. Compute r = Pᵀ(HᵀHE), Z = H(Pr), and feed PᵀG + αr into Adam, where
+α = ‖r‖²/‖Z‖² (zero for zero denominator). Since ⟨HE,Z⟩ = ‖r‖², this
+minimizes ‖HE − αZ‖² along r. The guarantee concerns this batch and the
+raw update only. Adam rescaling can change the direction.
+
+Check the correction with an independent FP64 block projection and line
+search formula; verify loss, all other gradients and zero case. Compare
+only the reloaded 48,000-step endpoint with R161. Require the paired
+45-block bootstrap 95% upper limit for ΔBPB to be negative.
