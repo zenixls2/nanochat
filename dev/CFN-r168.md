@@ -907,3 +907,27 @@ in C (785,104 total); A and B learn 717,008. Report B−A for arithmetic
 and C−B for capacity plus optimizer coordinates, paired 97.5% intervals
 as above. Require C−B upper bound below zero for a positive screen.
 All shared weights train; only initialization is held equal. No export.
+
+The three-arm screen passed. Training suffix BPB A 1.901065052,
+B 1.902608574, C 1.855724999. B−A +.001544 [.000039,.003043];
+C−B −.046884 [−.048458,−.045262]. B retains fixed random decoder
+columns with zero projection. B−A includes implementation effects
+from changed shapes and concatenations; it cannot isolate rounding.
+
+### R212full: separate 48k retraining and frozen audit
+
+Restart C from scratch for 98,304,000 targets and compare the fixed
+endpoint on 103,680 validation tokens (262,007 bytes). 582.43 training
+seconds, sampled worker peak 411.4 MiB, 3,146,526-byte NPZ, SHA256
+`ffbeb12adbcc19a6bac8695e19e5849bfe62f243c9bfa6bc911576211a4b6ea8`.
+Reloaded 1.855840297 BPB, minus R131 −.054649 [−.059086,−.050495],
+minus R104full −.045564 [−.049409,−.041595], 45/45 blocks improved
+for both comparisons. Paired 95% intervals cover validation blocks,
+not retraining variation. Only the suffix screen includes padded B.
+The centered decoder rank at relative tolerance 1e−5 rose 40→96
+while its spectral participation fell 10.85→8.90. Participation for
+the composed field projection rose 16.73→20.31. R87 0/2048 unrestricted,
+506/2048 four-choice and no strict groups. Independent FP64 maximum
+TV 1.516e−6, zero flips over the first 512 positions. Screen, training
+and audit passed separate guards. Single seed, reused development data.
+This is a capacity control, 785,104 parameters versus the 122,144 goal.
