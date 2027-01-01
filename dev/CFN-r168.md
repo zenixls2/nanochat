@@ -402,3 +402,11 @@ and step, broadcast over the batch. Multiply the eight hidden groups by
 For fixed group contributions y_i the exact output variance in squared
 norm is Σ‖y_i − mean(y)‖²/56 at full amplitude. No cross-entropy guarantee.
 Use the same endpoint and paired acceptance rule as R185.
+
+R186 rejected. Reload 2.080689080, +0.011682 [0.007088,0.016377]
+vs R161 (12/45 improved); +0.179285 vs R104 (0/45). 602.54 s, 422.2
+MiB sampled RSS. Separate guarded training and audit passed including
+gain indexing, exact finite variance, value-side gradient equivalence,
+clean endpoint and FP64 max TV 2.499e−6 (512 positions, zero flips).
+R87 vocab 0/2048, choice 482, strict zero. Both experiments used one
+seed and reused development data; intervals capture block variation only.
