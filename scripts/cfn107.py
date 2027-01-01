@@ -117,10 +117,14 @@ def oracle(params,x,multi=False,features=None,inputs=None):
             groups=a.reshape(*a.shape[:2],8,-1)
             if hasattr(condition,"down_base") and k.startswith("down"):
                 start=np.asarray(condition.down_base[k],dtype=float)
-                base=start if condition.independent else start+p[k]
+                base=start if condition.independent or hasattr(condition,"haar") else start+p[k]
                 result=np.stack([sum(h[r,c]*(groups[:,:,r]@base[(c-r)%8])
                                      for r in range(8)) for c in range(8)],2)/np.sqrt(8)
-                if condition.independent:
+                if hasattr(condition,"haar"):
+                    qt=np.asarray(condition.haar[int(k[-1])],dtype=float).reshape(8,48,12,96)
+                    extra=np.einsum("btgj,gjd,gjdo->bto",groups,p[k],qt,optimize=True)
+                    result+=extra.reshape(result.shape)
+                elif condition.independent:
                     for r in range(8):
                         for c in range(8):
                             take=slice((c-2*r)%8,None,8)
@@ -457,7 +461,14 @@ def check(multi=False,cool=False,adamw=False):
             def norm2(q):
                 return mx.square(expand({**p,k:q},multi)[k]-before[k]).sum()
             compare(mx.grad(norm2)(p[k]),2*p[k],1e-6,1e-5)
-            if multi.independent:
+            if hasattr(multi,"haar"):
+                qt=np.asarray(multi.haar[int(k[-1])],dtype=float).reshape(8,48,12,96)
+                rows=qt.transpose(1,0,2,3).reshape(48,96,96)
+                assert np.max(np.abs(rows@rows.transpose(0,2,1)-np.eye(96)))<2e-7
+                expected=np.einsum("gjd,gjdo->gjo",np.asarray(p[k]),qt).reshape(384,96)
+                compare(expand(p,multi)[k]-before[k],mx.array(expected.astype("f")),2e-7,1e-5)
+                print("PASS orthogonal output subspaces",k,flush=True)
+            elif multi.independent:
                 mask=np.asarray(expand({**p,k:mx.ones_like(p[k])},multi)[k]-before[k])!=0
                 assert (mask.sum(1)==12).all() and (mask.sum(0)==48).all()
         print("PASS seed-107 frozen down, equal start, delta adjoint, independent",multi.independent,flush=True)
@@ -1012,6 +1023,16 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name=="r198":
+        mode=partition(data,"r197")
+        rng=np.random.default_rng(198)
+        mode.haar=[]
+        for _ in range(4):
+            q,r=np.linalg.qr(rng.standard_normal((48,96,96)))
+            qt=q.transpose(0,2,1)*np.sign(np.diagonal(r,axis1=1,axis2=2))[...,None]
+            blocks=qt.reshape(48,8,12,96).transpose(1,0,2,3)
+            mode.haar.append(mx.array(np.ascontiguousarray(blocks.reshape(384,12,96),dtype="f")))
+        return mode
     if name in ("r196","r197"):
         mode=partition(data,"r161")
         mode.down_base={k:v for k,v in initial(mode).items() if k.startswith("down")}
@@ -1153,7 +1174,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175","r176","r177","r180","r181","r188","r191","r194","r196","r197") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175","r176","r177","r180","r181","r188","r191","r194","r196","r197","r198") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):

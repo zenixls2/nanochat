@@ -190,6 +190,7 @@ class ValueWalsh(bytes):
 
 def expand(p,multi=False,*,dense=False):
     down_base=getattr(multi,"down_base",None)
+    haar=getattr(multi,"haar",None)
     independent=getattr(multi,"independent",False)
     pair191=getattr(multi,"pair191",False)
     mix194=getattr(multi,"mix194",False)
@@ -399,7 +400,9 @@ def expand(p,multi=False,*,dense=False):
             z["glu"+s]=shuffle(rotate@up if multi is True else up,i)
             z["down"+s]=mx.array(frames()[i].astype("f")) if frame else diag(backcoef)
             if down_base is not None:
-                if independent:
+                if haar is not None:
+                    update=(backcoef.reshape(384,1,12)@haar[i]).reshape(384,96)
+                elif independent:
                     r=np.arange(384)[:,None]
                     cols=12*((2*(r//48)+r%48)%8)+np.arange(12)
                     update=sparse_map(backcoef,cols)

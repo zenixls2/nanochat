@@ -611,3 +611,25 @@ receives 48 independently writable edges. R197 uses the original Walsh
 map on deltas. Both preserve delta Frobenius norm and 122,144 trainable
 FP32 parameters. Same 48,000 steps. Require the paired 95% upper bound
 on R196 minus R197 BPB below zero to support independent edits.
+
+Separate guarded training and frozen audit passed. R196 620.93 s / 426.9 MiB
+and R197 609.97 s / 421.0 MiB scored 2.070818608 and 2.074033134. Difference
+−0.003215 [−0.008278,+0.002005], 25/45 blocks improved; criterion missed.
+R196 minus R161 +0.001811 [−0.002777,+0.006452], minus R104 +0.169414
+(0/45). Both unrestricted R87 counts zero. First 512 FP64 maximum TV
+4.73e−6 and 2.99e−6 with no argmax changes. Retain R161.
+
+### R198: random orthogonal output subspaces
+
+Keep R197 initialization and protocol. For each layer and unit index j,
+partition a seed-198 Haar orthogonal matrix into eight column blocks of
+size 96 by 12. Each hidden unit writes through its own block. For fixed
+activations h,k independent of the draw, t_g=h_g k_g at j, the centered
+output kernel is Q diag((t_g−mean(t)) I12) Qᵀ. Its squared Frobenius norm
+is 12 times the sum of squared deviations. Independent zero-mean terms
+add in expectation across j. Trained activations can depend on Q.
+Require the paired 95% upper bound vs R197 below zero. The FP32 frame
+cache adds 6.75 MiB during training, excluded from checkpoint size.
+The initial precheck rejected the Walsh fallback before any optimizer
+step. Capture the frame array before reducing the partition to a mode
+string. On retry all four layer comparisons passed unchanged tolerances.
