@@ -77,7 +77,7 @@ if __name__=="__main__":
         main(data)
     else:
         out=Path(sys.argv[2])
-        assert out.name in ("r204full","r206","r207")
+        assert out.name in ("r204full","r206","r207","r208")
         mode=cf.partition(data,out.name)
         cf.train(data,out,lambda:cf.Grouped(mode,True,False),lambda:cf.check(mode,True,False),
                  48000,lambda p,*args:cf.measure(p,*args,multi=mode),prepare_data=cf.shared)

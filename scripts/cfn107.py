@@ -68,6 +68,12 @@ def oracle(params,x,multi=False,features=None,inputs=None):
     if multi in ("oct","xor8"):
         matrices=basis(multi)
     p={k:np.asarray(v,dtype=np.float64) for k,v in params.items()}
+    if getattr(condition,"chart",False):
+        for s in "0123":
+            t=p["chart"+s].T/np.sqrt(8.)
+            d=2/(1+np.linalg.norm(t,axis=1)**2)
+            v=np.column_stack([t*d[:,None],1-d]).T*np.sqrt(8.)
+            p["glu"+s]=np.hstack([p["gateup"+s],v]).reshape(8,12,96)
     exchange={}
     if hasattr(condition,"donors"):
         for s in "0123":
@@ -373,6 +379,12 @@ def oracle(params,x,multi=False,features=None,inputs=None):
             first[...,1::2]=0
             mid=before+condition.cascade*mul(first,"down"+s).reshape(b,t,d)
             ag,cv=np.split(mul(mid,"glu"+s,i),2,-1)
+            if getattr(condition,"chart",False):
+                diff=mul(first,"down"+s).reshape(b,t,d)
+                da,dc=np.split(mul(diff,"glu"+s,i),2,-1)
+                g,v=p["couple"+s]
+                ag[...,1::2]=a[...,1::2]+g*da[...,1::2]
+                cv[...,1::2]=c[...,1::2]+v*dc[...,1::2]
             hidden[...,1::2]=(ag*sig(ag)*cv)[...,1::2]
         if i==0 and getattr(condition,"quartic",False):
             hidden+=a**2*c**2/16
@@ -470,6 +482,17 @@ def check(multi=False,cool=False,adamw=False):
         print("PASS schedule peak/end",rates.max(),rates[-1],flush=True)
     p=initial(multi)
     assert sum(v.size for v in p.values())==122144
+    if getattr(multi,"chart",False):
+        from nanochat.cfn_wide import feed
+        old=ByteEnds(multi,multi.ends)
+        old.cascade=.25
+        old.packed=True
+        old.init_seed=getattr(multi,"init_seed",107)
+        base,new=expand(initial(old),old),expand(p,multi)
+        vec=mx.array(np.random.default_rng(208).normal(size=(2,16,96)).astype("f"))
+        for s in "0123":
+            compare(feed(base,vec,s,vec),feed(new,vec,s,vec),5e-6,1e-4)
+        print("PASS R208 stereographic chart reproduces R204 FFNs",flush=True)
     assert all(v.dtype==mx.float32 for v in p.values())
     mx.random.seed(107)
     if hasattr(multi,"down_base"):
@@ -678,6 +701,13 @@ def check(multi=False,cool=False,adamw=False):
         if hasattr(multi,"cascade"):
             from nanochat.cfn_wide import feed
             vec=mx.random.normal((2,8,96))
+            if getattr(multi,"chart",False):
+                plain={k:v for k,v in z.items() if not k.startswith("couple")}
+                for s in "0123":
+                    compare(feed(z,vec,s,vec),feed(plain,vec,s,vec),5e-6,1e-4)
+                    test=dict(z,**{"couple"+s:mx.random.normal((2,24))})
+                    assert mx.max(mx.abs(feed(test,vec,s,vec)-feed(z,vec,s,vec))).item()>1e-6
+                print("PASS R208 separate gate/value coupling intervention",flush=True)
             ordinary={k:v for k,v in z.items() if k not in ("cascade","inner")}
             def f(t,scale):
                 return feed(dict(ordinary,cascade=mx.array(scale)),t,"0",t)
@@ -705,6 +735,7 @@ def check(multi=False,cool=False,adamw=False):
                             mx.grad(lambda t:feed(ref,t,"0",t).sum())(vec),6e-6,1e-4)
                     print("PASS R206 write product intervention and input gradient",flush=True)
                 ordinary={k:v for k,v in ref.items() if k not in ("cascade","product_write")}
+                ordinary={k:v for k,v in ordinary.items() if not k.startswith("couple")}
                 print("PASS R204 packed parity vs original all layers",flush=True)
             base=feed(ordinary,vec,"0",vec)
             compare(f(vec,0.),base,3e-6,1e-4)
@@ -1113,6 +1144,10 @@ def partition(data,name):
         print("PASS matched R202 initialization",name,REPLICAS[name],mode.init_seed,flush=True)
         return mode
     from scripts.srn_r93_control import digest
+    if name=="r208":
+        mode=partition(data,"r204full")
+        mode.chart=True
+        return mode
     if name=="r206":
         mode=partition(data,"r204full")
         mode.product_write=True

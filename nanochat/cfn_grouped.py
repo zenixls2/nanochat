@@ -82,6 +82,14 @@ def initial(multi=False):
         down=p["down0"]*(384/258)**.5
         p["down0"]=down[:,:30]
         p["free_down"]=down[:,30:].swapaxes(0,1).reshape(18,96)/8**.5
+    if getattr(multi,"chart",False):
+        for s in "0123":
+            a,v=mx.split(p.pop("glu"+s).reshape(96,96),2,1)
+            r=mx.sqrt((v*v).sum(0))*mx.where(v[-1]>0,-1.,1.)
+            p["gateup"+s]=a
+            p["chart"+s]=v[:-1]/(r-v[-1])*8**.5
+            p["down"+s]=p["down"+s]*(r/8**.5)[None,:,None]
+            p["couple"+s]=mx.full((2,24),.25)
     return p
 
 
@@ -193,6 +201,14 @@ class ValueWalsh(bytes):
 
 
 def expand(p,multi=False,*,dense=False):
+    chart="chart0" in p
+    if chart:
+        p=p.copy()
+        for s in "0123":
+            t=p["chart"+s]/8**.5
+            q=(t*t).sum(0,keepdims=True)
+            v=mx.concatenate([2*t,q-1],0)*(8**.5/(1+q))
+            p["glu"+s]=mx.concatenate([p["gateup"+s],v],1).reshape(8,12,96)
     product_write=getattr(multi,"product_write",False)
     packed=getattr(multi,"packed",False) and not dense
     down_base=getattr(multi,"down_base",None)
@@ -488,6 +504,9 @@ def expand(p,multi=False,*,dense=False):
         z[amplitude]=mx.array(0.19634954084936207)
     if cascade is not None:
         z["cascade"]=mx.array(cascade)
+        if chart:
+            for s in "0123":
+                z["couple"+s]=p["couple"+s]
         if product_write:
             z["product_write"]=mx.array(.25)
         if packed:

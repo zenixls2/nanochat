@@ -122,6 +122,12 @@ def feed(p,h,s,u):
             first=c+half(x+p["inner"]*c,2,4)
         else:
             first=half(x,0)
+        if "couple"+s in p:
+            w=p["glu"+s][:,384:] if "packed" in p else p["glu"+s][:,1::2]
+            down=p["down"+s][192:] if "packed" in p else p["down"+s][1::2]
+            scale=mx.tile(p["couple"+s],(1,8)).reshape(384)
+            a,b=mx.split(x@w+(first@w)*scale,2,-1)
+            return first+(a*mx.sigmoid(a)*b)@down
         if "gate_value" in p:
             assert "packed" in p
             g,v=p["gate_value"][0],p["gate_value"][1]

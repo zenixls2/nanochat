@@ -834,3 +834,22 @@ blocks improved, +0.186570 vs R104 with zero wins. FP64 first 512 max
 TV 2.237e-6, zero flips. R87 unrestricted 0/2048, choice 499/2048,
 zero strict groups. Reject for quality despite 38.9% shorter training;
 skip seed 202.
+
+### R208: recover value scales for learned coupling
+
+At each layer a compact value column `v` appears in eight Walsh copies.
+Each copy's hidden activation is linear in this column. Scaling it by
+`a` and scaling the corresponding down rows by `1/a` leaves the FFN
+unchanged, including the input to the second stage. Use signed norm
+`r` chosen so the last element of `v/r` is nonpositive. Store
+`sqrt(8) v[:-1]/(r-v[-1])` and multiply the down rows by `r/sqrt(8)`.
+The inverse chart maps `t` (stored coordinates divided by `sqrt(8)`)
+to `sqrt(8) [2t, ||t||²-1]/(1+||t||²)`. This omits the north pole
+and preserves the typical initial column norm. Adam updates can change.
+
+Spend the recovered 48 scalars per layer on two coefficients for each
+of 24 second-stage groups, shared across the eight Walsh copies. Gate
+and value separately read `x + coefficient * first`, initially at 0.25.
+The implementation uses distributivity for parallel projection. Compare
+the fixed seed-107 endpoint to R204 first. Stop if it does not improve;
+otherwise require a same-chart fixed control and replication at seed 202.
