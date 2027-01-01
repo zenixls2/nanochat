@@ -13,7 +13,7 @@ from nanochat.srn_metal import glu
 from nanochat.srn_backprop import schedule
 
 
-def windows(data,large=False):
+def windows(data,large=False,paired=False):
     train,val=(data/f"climbmix_{i:05d}.parquet" for i in (0,6542))
     assert digest(train)==TRAIN and digest(val)==VAL
     bpe=data/"r95full/bpe.json"
@@ -31,7 +31,7 @@ def windows(data,large=False):
         if n>=300000:
             break
     groups=[{},{}]
-    sizes=[4096 if large else 512,512]
+    sizes=[1024,1024] if paired else [4096 if large else 512,512]
     offset=eligible=0
     with cache.open("rb") as src:
         for text in documents(train):

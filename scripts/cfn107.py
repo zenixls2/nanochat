@@ -301,6 +301,8 @@ def oracle(params,x,multi=False,features=None):
         if condition=="pair":
             c=np.stack([np.roll(c[:,:,g],-g,axis=-1) for g in range(8)],axis=2)
         hidden=a*sig(a)*c
+        if i==0 and getattr(condition,"quartic",False):
+            hidden+=a**2*c**2/16
         if i==0 and hasattr(condition,"amplitude"):
             theta=np.tanh(before[...,:4])*np.pi/16
             if condition.amplitude=="fixed_gain":
@@ -518,6 +520,19 @@ def check(multi=False,cool=False,adamw=False):
             assert np.all(diff[...,mask]==0) and diff[...,~mask].max()>1e-6
             assert diff.min()>-1e-6
             print("PASS R142 tail-only logit intervention",flush=True)
+        if getattr(multi,"quartic",False):
+            from nanochat.cfn_wide import fourth
+            u=np.cos(np.arange(8)*np.pi/4).astype("f")
+            v=mx.array(u)
+            for scale,want in [(0.,0.),(1/16,1/128)]:
+                y4=np.asarray(fourth(v,v,scale))
+                np.testing.assert_allclose(y4@((-1.)**np.arange(8))/8,want,atol=1e-7)
+            sig4=1/(1+np.exp(-u))
+            g4=mx.grad(lambda t:fourth(t,t,z["quartic"]).sum())(v)
+            np.testing.assert_allclose(np.asarray(g4),2*u*sig4+u*u*sig4*(1-sig4)+u**3/4,atol=3e-7)
+            plain=expand(p,ByteEnds(multi,multi.ends))
+            assert mx.max(mx.abs(predict(z,x)-predict(plain,x))).item()>1e-7
+            print("PASS R180 fourth harmonic, derivative and intervention",flush=True)
         if hasattr(multi,"amplitude"):
             from nanochat.cfn_wide import gains
             v=np.array([[0.,1.,-1.,3.],[1.,-1.,2.,-3.]])
@@ -890,6 +905,10 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name=="r180":
+        mode=partition(data,"r161")
+        mode.quartic=True
+        return mode
     if name in ("r176","r177"):
         mode=partition(data,"r161")
         mode.amplitude="adaptive_gain" if name=="r176" else "fixed_gain"
@@ -1009,7 +1028,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175","r176","r177") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175","r176","r177","r180") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):

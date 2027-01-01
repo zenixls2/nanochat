@@ -259,3 +259,35 @@ T−C by 1.76e−5. Restoring the original 32768-row reduction and scaling
 order passed both original replay checks without widening tolerance.
 The Adam proxy is numerically sensitive. Logs: r177audit.log, r178.log,
 r178large.retry.log under H22/r22.
+
+## R179: one shared step across output groups
+
+For each of 32 paired training batches from 1024+1024 distinct documents,
+reset R161 and take a negative gradient step from one of eight first FFN
+down output groups, cycling the source. Step norm is 0.1% of compact down
+norm. Evaluate the full step S and its source-only effect C on the second
+batch. The control preserves the source columns exactly. No probe saved.
+Stratify 10,000 bootstrap draws by source. Differences in nats/token:
+
+| comparison | mean | 97.5% interval |
+|---|---:|---:|
+| C − base | −.000015169 | [−.000029315,−.000001775] |
+| S − C | −.000009382 | [−.000024929,+.000005871] |
+| S − base | −.000024552 | [−.000045221,−.000003869] |
+
+The source benefit transferred. The collateral effect is unresolved;
+only four batch pairs per source. These are training documents.
+
+## R180: fourth harmonic in the first FFN
+
+Keep the R161 weights and training *layout*, initialize afresh. Change
+only the first hidden activation to `SiLU(a)b + (ab)^2/16`. On a great
+circle of normalized inputs, the even part of ordinary bias-free SwiGLU
+is `ab/2`, containing only harmonics 0 and 2. Linear readout preserves
+this restriction even with untied weights. The alternating average over
+eight equally spaced points therefore vanishes. With a=b=cos(theta)
+the extra term gives 1/128; Cauchy-Schwarz bounds the original single
+layer's MSE on that example below by 1/16384. This does not bound the
+stacked network's loss. Test the harmonic, derivative, intervention and
+FP64 reference. Require the upper paired 95% limit versus R161 below
+zero after 48,000 updates, seed 107.

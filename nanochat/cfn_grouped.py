@@ -184,6 +184,7 @@ class ValueWalsh(bytes):
 def expand(p,multi=False,*,dense=False):
     routes=getattr(multi,"routes",None)
     amplitude=getattr(multi,"amplitude",None)
+    quartic=getattr(multi,"quartic",False)
     donors=getattr(multi,"donors",None)
     origins=getattr(multi,"origins",None)
     shifts=getattr(multi,"shifts",None)
@@ -421,6 +422,8 @@ def expand(p,multi=False,*,dense=False):
         z["routes"]=routes
     if amplitude:
         z[amplitude]=mx.array(0.19634954084936207)
+    if quartic:
+        z["quartic"]=mx.array(1/16)
     if pairs:
         z[pairs]=mx.array(.5)
     if evidence:

@@ -93,7 +93,15 @@ def gains(x,angle,fixed):
     return mx.stack([a+b,a-b],-1).reshape(*x.shape[:-1],8,1)
 
 
+def fourth(a,b,scale):
+    product=a*b
+    return product*mx.sigmoid(a)+scale*mx.square(product)
+
+
 def feed(p,h,s,u):
+    if s=="0" and "quartic" in p:
+        a,b=mx.split(norm(h)@p["glu0"],2,-1)
+        return fourth(a,b,p["quartic"])@p["down0"]
     if s=="0" and ("adaptive_gain" in p or "fixed_gain" in p):
         from .srn_metal import glu
         x=norm(h)
