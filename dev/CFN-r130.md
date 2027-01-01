@@ -636,3 +636,27 @@ sampled worker RSS. Reload 2.089584097 BPB, +0.011114 vs R140 (paired
 Fresh guarded training and audit passed (`H22/r22/r155{,audit}.log`);
 first 512 positions FP64 max TV 5.174e−6, zero flips; R87 unrestricted
 0/2048, four-choice 507, no strict groups. Single seed, reused validation.
+
+## R156: rotating the shared Walsh maps
+
+Each gate, value and transposed down map uses 96 × 47 coefficients.
+Complete each group with the sum of columns 1 and 2 divided by sqrt(2).
+After Walsh expansion, rotate adjacent row pairs before the fixed shuffle.
+Four pairs share one angle; the eight groups learn independent angles.
+This costs 8 × 12 angles per map, exactly offset by removing one column.
+For group matrix W and orthogonal R, (RW)ᵀ RW = WᵀW. Relative group
+orientation can now change while the per-group Gram matrix stays fixed
+at fixed coefficients. Zeroing trained angles tests dependence; it does
+not estimate the effect of retraining with fixed angles.
+
+Seed 107, 122,144 FP32, 48,000 steps, 625.86 s, 424.9 MiB sampled RSS.
+Fresh guarded training and reload audit passed (`H22/r22/r156{,audit}.log`).
+SHA-256 `b8b0d3998bf5793e3705d47b721d97258e014b191a379b525ecbd7739f596434`.
+Reload 2.077702623 BPB; paired differences (45 blocks, 95% bootstrap):
+R140 −0.000767 [−0.006189, +0.004823], R153 +0.002070 [−0.003058,
++0.007324], R104 +0.176298 [+0.167549, +0.185768]. Excess vs R131
+8.752%. RMS angles 0.191, 0.220, 0.218, 0.264 radians. Resetting angles
+gave 2.434342 (+0.356639 [0.343741, 0.369644]). Strong dependence,
+no clear gain over R140. First 512 positions FP64 max TV 4.119e−6,
+zero flips. R87 unrestricted 0/2048, four-choice 516, one choice-only
+strict group. Reused validation, single seed. Retain R153 as best point.

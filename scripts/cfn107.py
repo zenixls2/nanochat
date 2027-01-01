@@ -49,7 +49,7 @@ def basis(mode):
     return np.array([eye[np.arange(8)^d]*h for d in range(8)])
 
 
-from nanochat.cfn_grouped import FreeDown,conjugate
+from nanochat.cfn_grouped import FreeDown,conjugate,Rotated,turn_groups
 
 
 def oracle(params,x,multi=False,features=None):
@@ -92,6 +92,21 @@ def oracle(params,x,multi=False,features=None):
                 return np.stack([sum((blocks[:,:,r]@p[k][(c-r)%4])*h[r,c]
                                      for r in range(4)) for c in range(4)],2)/2
             groups=a.reshape(*a.shape[:2],8,-1)
+            if isinstance(condition,Rotated) and k.startswith(("glu","down")):
+                up=k.startswith("glu")
+                pieces=[]
+                for c in range(8):
+                    w=np.vstack([h[r,c]*(p[k][(c-r)%8] if up else p[k][(r-c)%8].T)
+                                 for r in range(8)])/np.sqrt(8)
+                    parts=[]
+                    for j,v in enumerate(np.split(w,2 if up else 1,axis=1)):
+                        t=p["angle"+k[-1]][j if up else 2,c].repeat(4)
+                        u=(v[::2]+1j*v[1::2])*np.exp(1j*t[:,None])
+                        v=np.stack([u.real,u.imag],1).reshape(96,47)
+                        parts.append(np.column_stack([v,(v[:,0]+v[:,1])/np.sqrt(2)]))
+                    pieces.append(np.hstack(parts))
+                mat=np.hstack(pieces)
+                return (a.reshape(*a.shape[:2],-1)@(mat if up else mat.T)).reshape(*a.shape[:2],8,-1)
             if isinstance(condition,Interleave) and k.startswith(("glu","down")):
                 mat=np.empty((96,8,2 if k.startswith("glu") else 1,48))
                 for r in range(8):
@@ -303,6 +318,16 @@ def check(multi=False,cool=False,adamw=False):
     assert sum(v.size for v in p.values())==122144
     assert all(v.dtype==mx.float32 for v in p.values())
     mx.random.seed(107)
+    if isinstance(multi,Rotated):
+        for s in "0123":
+            assert mx.max(mx.abs(p["angle"+s])).item()==0
+            p["angle"+s]=.3*mx.random.normal((3,8,12))
+        w=mx.random.normal((96,8,47))
+        def gram(t):
+            z=turn_groups(w,t).swapaxes(0,1)
+            return z.swapaxes(1,2)@z
+        compare(gram(p["angle0"][0]),gram(mx.zeros((8,12))),1e-4,1e-5)
+        print("PASS R156 zero angles and group Gram invariance",flush=True)
     for k in ("out","other","gateproj"):
         p[k]=.12*mx.random.normal(p[k].shape)
     if multi=="compact":
@@ -595,6 +620,8 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name=="r156":
+        return Rotated(partition(data,"r133"))
     if name=="r155":
         return FreeDown(partition(data,"r133"))
     if name=="r154":
@@ -646,7 +673,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):

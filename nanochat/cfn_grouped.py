@@ -47,6 +47,10 @@ def initial(multi=False):
         else:
             p["glu"+s]=block(12,2*width)
             p["down"+s]=block(width,12,.28)
+            if isinstance(multi,Rotated):
+                p["glu"+s]=p["glu"+s].reshape(8,12,2,48)[...,:47].reshape(8,12,94)
+                p["down"+s]=p["down"+s][:,:47]
+                p["angle"+s]=mx.zeros((3,8,12))
         if s!="0":
             p["src"+s]=block(12,20,.65)
             p["read"+s]=block(12,12,.22)
@@ -66,6 +70,19 @@ def initial(multi=False):
 
 class SelectiveDecay(bytes):
     """R133 with write-dependent field retention."""
+
+
+class Rotated(SelectiveDecay):
+    """Independent rotations of each Walsh output group."""
+
+
+def turn_groups(w,theta):
+    # w: 96 rows by 8 groups of 47 columns. One angle per eight rows.
+    w=mx.concatenate([w,(w[...,:1]+w[...,1:2])*(.5**.5)],-1)
+    a,b=mx.split(w.reshape(12,4,2,8,48),2,2)
+    t=theta.T[:,None,None,:,None]
+    c,s=mx.cos(t),mx.sin(t)
+    return mx.concatenate([a*c-b*s,a*s+b*c],2).reshape(96,8,48)
 
 
 class FreeDown(SelectiveDecay):
@@ -270,6 +287,13 @@ def expand(p,multi=False,*,dense=False):
             z["glu"+s]=mx.concatenate([sparse_map(w,coords[j]).T
                                        for j,w in enumerate((gate,value))],1)
             z["down"+s]=sparse_map(p["down"+s],coords[2])
+        elif "angle"+s in p:
+            angles=p["angle"+s]
+            raw=diag(p["glu"+s]).reshape(96,8,2,47)
+            up=mx.concatenate([turn_groups(raw[:,:,j],angles[j]) for j in range(2)],1)
+            z["glu"+s]=shuffle(up.reshape(96,768),i)
+            back=diag(p["down"+s]).T.reshape(96,8,47)
+            z["down"+s]=turn_groups(back,angles[2]).reshape(96,384).T
         elif "mix"+s in p:
             z["glu"+s]=shuffle(conjugate(p["mix"+s]),i)
             z["down"+s]=p["down"+s]

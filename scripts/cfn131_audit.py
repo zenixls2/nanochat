@@ -24,7 +24,7 @@ def main(data,*extras):
     cfn.check(*cfn.config("r115"))
     modes={}
     for name,pin in extras:
-        if name in ("r133","r134","r135","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r149","r150","r152","r153","r154","r155"):
+        if name in ("r133","r134","r135","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r149","r150","r152","r153","r154","r155","r156"):
             mask=cfn.partition(data,{"r135":"r133","r149":"r140"}.get(name,name))
             assert mask==(data/name/"head.bits").read_bytes()
             assert len(mask)==(256 if name in ("r136","r146") else 128)
@@ -79,6 +79,17 @@ def main(data,*extras):
             z=cfn.expand(p,mode)
         bits[name]=evaluate(name,lambda a:wide.predict(z,a),val,fixture)
         assert abs(bits[name].sum()/lengths.sum()-wide.score(z,val,3,16)[0])<2e-6
+        if name=="r156":
+            angles=[v for k,v in p.items() if k.startswith("angle")]
+            assert len(angles)==4 and all(mx.max(mx.abs(v)).item()>0 for v in angles)
+            print("rotation RMS radians",[mx.sqrt((v*v).mean()).item() for v in angles])
+            zero={k:mx.zeros_like(v) if k.startswith("angle") else v for k,v in p.items()}
+            cfn.precision(zero,x,mode)
+            flat=cfn.expand(zero,mode)
+            control=evaluate("R156 zero angles",lambda a:wide.predict(flat,a),val,fixture)
+            assert abs(control.sum()/lengths.sum()-wide.score(flat,val,3,16)[0])<2e-6
+            print("zero minus learned angles")
+            report(control-bits[name],lengths)
         if name!="r131":
             print(name,"relative excess % and paired 95%",*relative(bits[name],bits["r131"]))
             report(bits[name]-bits["r131"],lengths)
