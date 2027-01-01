@@ -28,7 +28,10 @@ def initial(multi=False):
         p["Eproj"]=mx.array(rng_head.normal(0,26**-.5,(26,96)).astype("f"))
     for s in "0123":
         p["lag"+s]=block(12,12,.35)
-        if multi=="silu72":
+        if isinstance(multi,FourFFN):
+            p["glu"+s]=w(24,96,groups=(4,))
+            p["down"+s]=w(48,24,.28,(4,))
+        elif multi=="silu72":
             p["up"+s]=w(96,72)
             p["down"+s]=w(72,96,.28)
         else:
@@ -53,6 +56,10 @@ def initial(multi=False):
 
 class SelectiveDecay(bytes):
     """R133 with write-dependent field retention."""
+
+
+class FourFFN(SelectiveDecay):
+    """Four Walsh groups in the FFN, eight in all other maps."""
 
 
 class Interleave(SelectiveDecay):
@@ -229,7 +236,7 @@ def expand(p,multi=False,*,dense=False):
         elif "up"+s in p:
             z["up"+s],z["down"+s]=p["up"+s],p["down"+s]
         else:
-            up=diag(p["glu"+s]).reshape(96,8,2,-1)
+            up=diag(p["glu"+s]).reshape(96,p["glu"+s].shape[0],2,-1)
             if interleave:
                 up=weave(up)
             if twist:

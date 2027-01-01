@@ -9,7 +9,7 @@ from nanochat.cfn_grouped import Grouped,initial,expand,objective
 
 
 from nanochat.cfn_grouped import ValueWalsh,SparseFFN,sparse_edges,sparse_map,SelectiveDecay,FixedDecay,TailEvidence
-from nanochat.cfn_grouped import LagPairs,SamePairs,FrameOutput,Interleave
+from nanochat.cfn_grouped import LagPairs,SamePairs,FrameOutput,Interleave,FourFFN
 
 
 def sparse_reference(p):
@@ -84,6 +84,10 @@ def oracle(params,x,multi=False):
             h=np.ones((1,1))
             for _ in range(3):
                 h=np.block([[h,h],[h,-h]])
+            if isinstance(condition,FourFFN) and k.startswith(("glu","down")):
+                blocks=a.reshape(*a.shape[:2],4,-1)
+                return np.stack([sum((blocks[:,:,r]@p[k][(c-r)%4])*h[r,c]
+                                     for r in range(4)) for c in range(4)],2)/2
             groups=a.reshape(*a.shape[:2],8,-1)
             if isinstance(condition,Interleave) and k.startswith(("glu","down")):
                 mat=np.empty((96,8,2 if k.startswith("glu") else 1,48))
@@ -311,6 +315,20 @@ def check(multi=False,cool=False,adamw=False):
             plain={k:v for k,v in z.items() if k not in ("selective","fixed")}
             assert mx.max(mx.abs(predict(plain,x)-predict(z,x))).item()>1e-7
             print("PASS FP64 recurrent field and retention intervention",type(multi).__name__,flush=True)
+        if isinstance(multi,FourFFN):
+            base=initial(SelectiveDecay(multi))
+            for k,w in initial(multi).items():
+                if not k.startswith(("glu","down")):
+                    assert mx.array_equal(base[k],w).item()
+                    continue
+                up=k.startswith("glu")
+                assert z[k].shape==((96,384) if up else (192,96))
+                np.testing.assert_allclose(np.asarray(w,float).ravel(),
+                    np.asarray(base[k],float).ravel()/(np.sqrt(2) if up else 1),atol=1e-7)
+                def energy(a):
+                    return .5*mx.square(expand(dict(p,**{k:a}),multi)[k]).sum()
+                compare(mx.grad(energy)(w),w,1e-6,1e-6)
+            print("PASS R150 FFN width, fan-in, matched draws and adjoint",flush=True)
         if isinstance(multi,Interleave):
             for sign in (1,-1):
                 signatures={tuple((j+c*((c-sign*d)%8))%48 for d in range(8))
@@ -486,6 +504,8 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name=="r150":
+        return FourFFN(partition(data,"r133"))
     if name=="r148":
         return Interleave(partition(data,"r133"))
     if name in ("r144","r145"):
@@ -527,7 +547,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):

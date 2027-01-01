@@ -479,3 +479,35 @@ dense gradients and check both pulls against explicitly indexed NumPy
 blocks. The guarded preflight also checks moments, directions and
 norms. Retain only if the final paired BPB interval vs R140 lies
 entirely below zero. The checkpoint uses unmodified R140 inference.
+
+R149 failed the gate: 2.082206028, +0.003736 [−0.000620,+0.008272]
+vs R140, 20/45 improved. Training took 633.78 s (425.0 MiB sampled
+RSS). Reload FP64 max TV 2.829e−6 over 512 positions, zero flips.
+R87 unrestricted 0/2048, choice 508/2048, both strict zero.
+
+## R150: halve FFN sharing and hidden width together
+
+Change only R140's FFNs from eight groups of 12 input channels to
+four of 24. Keep 48 gated units per group, the original input
+shuffle and 13,824 coefficients per layer. Divide the up projection
+initialization by √2 and preserve the down scale. The four-way
+Walsh expansion uses ±1/2. The guard checks matched random draws,
+the adjoint and independent FP64 block products. Sharing, hidden width
+and relative Adam steps change together.
+
+Training took 489.005 s (418.2 MiB sampled RSS), 20.2% less time
+than R140 in these single runs. R150 reloaded at 2.078234967 BPB:
+
+| Reference | Difference | Paired 95% interval | Blocks improved |
+|---|---:|---:|---:|
+| R140 | −.000235 | [−.005516,+.005321] | 24/45 |
+| R142 | +.002562 | [−.002349,+.007622] | 21/45 |
+| R131 | +.167746 | [+.159347,+.176191] | 0/45 |
+| R104 | +.176831 | [+.168901,+.185458] | 0/45 |
+
+The upper bound vs R140 exceeded zero, failing the quality criterion.
+FP64 max TV 2.837e−6 over 512 positions, zero flips. R87 unrestricted
+0/2048, choice 515/2048, both strict zero. Both trainings and both
+audits passed separate guards. Logs: `H22/r22/r{149,150}{,audit}.log`.
+The intervals reflect resampling reused validation blocks, excluding
+seed and hardware variability.
