@@ -291,3 +291,14 @@ layer's MSE on that example below by 1/16384. This does not bound the
 stacked network's loss. Test the harmonic, derivative, intervention and
 FP64 reference. Require the upper paired 95% limit versus R161 below
 zero after 48,000 updates, seed 107.
+
+Reject. Separate guarded training and reload passed (`r180.log`,
+`r180audit.log`). Training 643.37 s, sampled worker peak 429.0 MiB,
+SHA-256 `f63195f81e30af82a2356dabf6ae74f34de0e7b4a306d3877bda408f533d801c`.
+Reload 2.075136201 BPB, +.006129 [.001867,.010604] versus R161
+(14/45 blocks improved), +.173732 versus R104 (0/45), 8.618% above
+R131. First 512 positions FP64 max TV 3.3615e-6, no top-1 changes.
+R87 unrestricted 0/2048; choice 542/2048, zero strict groups.
+By position quartiles the R161 deltas are +.003379, +.006005,
++.006607, +.008507. The harmonic test cannot establish which features
+are useful for language modeling or explain this trend.
