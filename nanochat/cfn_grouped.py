@@ -55,6 +55,10 @@ class SelectiveDecay(bytes):
     """R133 with write-dependent field retention."""
 
 
+class Interleave(SelectiveDecay):
+    """Permute each Walsh block's hidden dimension independently."""
+
+
 class FrameOutput(SelectiveDecay):
     """Two masks: direct input rows and independently updated output rows."""
 
@@ -97,6 +101,12 @@ class ValueWalsh(bytes):
 
 
 def expand(p,multi=False,*,dense=False):
+    interleave=isinstance(multi,Interleave)
+    if interleave:
+        r,c,j=np.ogrid[:8,:8,:48]
+        idx=mx.array(((j+r*c)%48).astype("i"))[:,None,:,None,:]
+        def weave(a):
+            return mx.take_along_axis(a.reshape(8,12,8,-1,48),idx,axis=-1).reshape(a.shape)
     frame=multi if isinstance(multi,FrameOutput) else None
     if frame:
         from .cfn_frames import frames,decoder
@@ -220,6 +230,8 @@ def expand(p,multi=False,*,dense=False):
             z["up"+s],z["down"+s]=p["up"+s],p["down"+s]
         else:
             up=diag(p["glu"+s]).reshape(96,8,2,-1)
+            if interleave:
+                up=weave(up)
             if twist:
                 signs=np.array([[(-1)**((r%12&c).bit_count()) for c in range(8)]
                                 for r in range(96)],dtype="f")
@@ -227,6 +239,8 @@ def expand(p,multi=False,*,dense=False):
             up=up.swapaxes(1,2).reshape(96,-1)
             z["glu"+s]=shuffle(rotate@up if multi is True else up,i)
             z["down"+s]=mx.array(frames()[i].astype("f")) if frame else diag(p["down"+s])
+            if interleave:
+                z["down"+s]=weave(z["down"+s].T).T
         if i:
             src=diag(p["src"+s]).reshape(96,8,20)
             z["src"+s]=shuffle(mx.concatenate([a.reshape(96,-1)

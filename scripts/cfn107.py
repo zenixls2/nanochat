@@ -9,7 +9,7 @@ from nanochat.cfn_grouped import Grouped,initial,expand,objective
 
 
 from nanochat.cfn_grouped import ValueWalsh,SparseFFN,sparse_edges,sparse_map,SelectiveDecay,FixedDecay,TailEvidence
-from nanochat.cfn_grouped import LagPairs,SamePairs,FrameOutput
+from nanochat.cfn_grouped import LagPairs,SamePairs,FrameOutput,Interleave
 
 
 def sparse_reference(p):
@@ -85,6 +85,15 @@ def oracle(params,x,multi=False):
             for _ in range(3):
                 h=np.block([[h,h],[h,-h]])
             groups=a.reshape(*a.shape[:2],8,-1)
+            if isinstance(condition,Interleave) and k.startswith(("glu","down")):
+                mat=np.empty((96,8,2 if k.startswith("glu") else 1,48))
+                for r in range(8):
+                    for c in range(8):
+                        w=p[k][(c-r)%8] if k.startswith("glu") else p[k][(r-c)%8].T
+                        mat[12*r:12*r+12,c]=h[r,c]*np.roll(w.reshape(12,-1,48),-r*c,-1)
+                mat=mat.reshape(96,-1)/np.sqrt(8)
+                out=groups.reshape(*a.shape[:2],-1)@(mat if k.startswith("glu") else mat.T)
+                return out.reshape(*a.shape[:2],8,-1)
             if isinstance(condition,ValueWalsh) and k.startswith("glu"):
                 out=[]
                 for c in range(8):
@@ -302,6 +311,19 @@ def check(multi=False,cool=False,adamw=False):
             plain={k:v for k,v in z.items() if k not in ("selective","fixed")}
             assert mx.max(mx.abs(predict(plain,x)-predict(z,x))).item()>1e-7
             print("PASS FP64 recurrent field and retention intervention",type(multi).__name__,flush=True)
+        if isinstance(multi,Interleave):
+            for sign in (1,-1):
+                signatures={tuple((j+c*((c-sign*d)%8))%48 for d in range(8))
+                            for c in range(8) for j in range(48)}
+                assert len(signatures)==384
+            for s in "0123":
+                for k in ("glu"+s,"down"+s):
+                    np.testing.assert_allclose(np.linalg.norm(np.asarray(z[k],float)),
+                                               np.linalg.norm(np.asarray(p[k],float)),rtol=1e-6)
+                    def energy(w):
+                        return .5*mx.square(expand(dict(p,**{k:w}),multi)[k]).sum()
+                    compare(mx.grad(energy)(p[k]),p[k],1e-6,1e-6)
+            print("PASS R148 distinct coefficient sets, isometry and adjoint",flush=True)
         if isinstance(multi,SparseFFN):
             expected=sparse_reference({k:np.asarray(v) for k,v in p.items()})
             for k,w in expected.items():
@@ -464,6 +486,8 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name=="r148":
+        return Interleave(partition(data,"r133"))
     if name in ("r144","r145"):
         return (LagPairs if name=="r144" else SamePairs)(partition(data,"r133"))
     if name=="r142":
@@ -503,7 +527,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):

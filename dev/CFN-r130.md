@@ -441,3 +441,21 @@ interaction −.050760 [−.052036,−.049438]. The lexical group actually
 has a larger mean gain per added coordinate (.491 vs .299 BPB per
 million, simple ratios). Neither ratio estimates the effect of moving
 a few parameters. These are diagnostic training-stream contrasts only.
+
+## R148: interleaved Walsh FFN
+
+Keep R140's initialization, retention, optimizer and 122,144 parameters.
+In each gate, value and transposed down projection, permute the 48
+hidden columns of block (r,c) by j → (j+rc) mod 48 before any input
+shuffle. This preserves the expansion's Frobenius isometry. To compare
+two columns, align their shared coefficient indices d = ±(c−r) mod 8.
+The signature at d is (j+c((c∓d) mod 8)) mod 48. Among seven adjacent
+steps of d, at most two involve a wrap for either column. At any other
+step, equal signatures imply equal slopes ±c modulo 48, hence equal c
+and then equal j. All 384 column squared norms are distinct polynomials;
+they can still coincide at particular weights. The guard enumerates both
+directions and checks the adjoint, FP64 reconstruction and causal scan.
+
+Accept only if the final reload reaches ≤2.043057 BPB and the paired
+95% upper bound against R140 is negative. A separate optimizer proposal
+to rescale Adam by gradient agreement is excluded from this contrast.
