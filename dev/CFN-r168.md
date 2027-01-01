@@ -151,3 +151,11 @@ down to gate, value to down. Confirmation means (×1e-6): 6.059, −0.463,
 negative middle layers to avoid reselecting on confirmation. R174 uses
 this fixed assignment from seed 107 for 48,000 steps; require the paired
 95% upper bound on final BPB minus R161 to be negative for adoption.
+
+R174 guarded training and independent audit passed. SHA256
+`dba2a0388f44b1322525b907acc61f91711ba15b7b6adb1577cc16d6ee2d3940`.
+599.17 s, 426.8 MiB sampled RSS. Reloaded BPB 2.076286097; vs R161
++.007279 [.001976,.012904], 17/45 improved. Vs R104 +.174882, 0/45.
+First 512 FP64 max TV 3.229e-6, zero flips. R87 unrestricted 0/2048,
+four-choice 509/2048, both strict 0/512. Reject. Local transfer at a
+frozen trained endpoint did not predict this from-scratch comparison.
