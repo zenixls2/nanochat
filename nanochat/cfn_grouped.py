@@ -177,6 +177,7 @@ class ValueWalsh(bytes):
 
 def expand(p,multi=False,*,dense=False):
     shifts=getattr(multi,"shifts",None)
+    pairs166=getattr(multi,"pairs166",None)
     ends=multi.ends if isinstance(multi,ByteEnds) else None
     past="past_product" if isinstance(multi,PastProduct) else "past_mean" if isinstance(multi,PastMean) else None
     counter_rotate=isinstance(multi,CounterRotation)
@@ -341,7 +342,18 @@ def expand(p,multi=False,*,dense=False):
             z["clock"+s]=p["clock"+s].reshape(4,4) if multi in (True,"heads") else p["clock"+s]
     if frame:
         z["decoder"]=decoder(embedding,p["emit"],frame)
-    if ends is not None:
+    if pairs166 is not None:
+        i,j=pairs166.T
+        mate=np.arange(1024,dtype="i")
+        mate[i],mate[j]=j,i
+        c=1-745/(16*pairs166.size)
+        a=np.ones(1024,"f")
+        b=np.zeros(1024,"f")
+        a[i]=a[j]=c
+        b[i],b[j]=-np.sqrt(1-c*c),np.sqrt(1-c*c)
+        z["decoder"]=embedding
+        z["E"]=mx.array(a[:,None])*embedding+mx.array(b[:,None])*embedding[mx.array(mate)]
+    elif ends is not None:
         first,last=ends
         z["decoder"]=embedding
         z["E"]=embedding+.25*(embedding[mx.array(first)]-embedding[mx.array(last)])

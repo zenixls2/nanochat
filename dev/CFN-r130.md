@@ -781,3 +781,36 @@ and zero in R165. Each full-column-rank coefficient block preserves the
 row space of its shifted basis. The stack can reach rank 96, witnessed
 by a basis [I,0]. Require rank 96 on reload and negative paired 95%
 upper limits for both total and tail contributions vs R165 and R161.
+
+Both guarded runs and the independent reload passed. R164 (613.81 s,
+428.5 MiB) reached rank 96 and 2.077860266; R165 (609.28 s, 423.0 MiB)
+rank 24 and 2.071820486. Shift cost +0.006040 [0.001452,0.010624],
+including +0.004920 [0.002457,0.007409] from tail targets. Reject.
+Both lost all 45 blocks to R104 and had zero unrestricted R87 hits.
+First 512 FP64 max TV 4.25e-6 and 2.39e-6, zero flips.
+
+## R166: paired input rotations
+
+Rotate 507 disjoint pairs of ordinary rows (seed 166) on input only.
+With c=1−745/(16×1014), ||Q−I||²_F=745/8 matches R161's operator
+perturbation. The feature Gram is invariant; realized embedding changes
+can differ. Require a negative paired upper bound vs R161 at 48k.
+
+## R167 proposal: Falcon temporal alignment
+
+[Fast Weight Attention for Continual Learning](https://arxiv.org/pdf/2608.27763),
+sections 4–5. Keep R161 and test the write pair alone. In real phase
+coordinates b_t = [k_t cos(theta_t), k_t sin(theta_t)], D_t contains
+the current per-channel retention repeated for both components.
+
+    S_t = D_t S_(t-1) + b_(t-1) v_tᵀ
+    e_t = D_t² e_(t-1) + k_(t-1)²  (one energy per complex pair)
+
+Use b_−1=k_−1=0, e_−1=0; the read keeps its unit energy floor.
+Shift before exponential rescaling; shifting the scaled key changes
+the kernel by an extra retention factor. No future values. Same GEMM
+contraction and 32×96 state per layer plus one delayed key. Compare
+against an independent FP64 recurrence and intervene on suffixes.
+This isolates alignment, omitting Falcon-1A's normalized gain. For a
+later residual rule, scalar ridge shrinkage and diagonal CFN decay
+have different stability conditions; rederive the bound before use.

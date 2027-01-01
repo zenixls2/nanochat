@@ -161,7 +161,14 @@ def oracle(params,x,multi=False,features=None):
         e[1::2,32:64]*=-1
         e[np.arange(len(e))&2!=0,64:]*=-1
     h=e[x]
-    if isinstance(condition,ByteEnds):
+    if hasattr(condition,"pairs166"):
+        i,j=condition.pairs166.T
+        angle=np.arccos(1-745/(16*1014))
+        zz=(e[i]+1j*e[j])*np.exp(1j*angle)
+        rotated=e.copy()
+        rotated[i],rotated[j]=zz.real,zz.imag
+        h=rotated[x]
+    elif isinstance(condition,ByteEnds):
         first,last=condition.ends
         h=h+(e[first[x]]-e[last[x]])/4
     b,t,d=h.shape
@@ -397,7 +404,19 @@ def check(multi=False,cool=False,adamw=False):
             assert mx.abs(whole-feed(other,h,"0",u)).max().item()>1e-5
             print("PASS pair FFN rolling six-input replay and placement",flush=True)
         table=np.asarray(z["E"])
-        if isinstance(multi,ByteEnds):
+        if hasattr(multi,"pairs166"):
+            plain=expand(p,SelectiveDecay(multi))
+            source=np.asarray(z["decoder"])
+            np.testing.assert_array_equal(source,np.asarray(plain["E"]))
+            fixed=np.setdiff1d(np.arange(1024),multi.pairs166)
+            np.testing.assert_array_equal(table[fixed],source[fixed])
+            a,b=table.astype(float),source.astype(float)
+            np.testing.assert_allclose(a.T@a,b.T@b,atol=3e-6,rtol=2e-6)
+            np.testing.assert_allclose(((a-b)**2).sum(),745/(8*1014)*(b[multi.pairs166]**2).sum(),rtol=2e-6)
+            assert mx.max(mx.abs(predict(plain,x)-predict(z,x))).item()>1e-7
+            table=source
+            print("PASS rotation Gram, fixed rows, perturbation norm, unchanged decoder",flush=True)
+        elif isinstance(multi,ByteEnds):
             first,last=multi.ends
             source=np.asarray(z["decoder"])
             plain=expand(p,SelectiveDecay(multi))
@@ -673,6 +692,12 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name=="r166":
+        mode=partition(data,"r161")
+        assert np.count_nonzero(mode.ends[0]!=mode.ends[1])==745
+        mode.pairs166=np.random.default_rng(166).permutation(1015)[:-1].reshape(-1,2)
+        assert np.unique(mode.pairs166).size==1014 and mode.pairs166.max()<1015
+        return mode
     if name in ("r164","r165"):
         mode=partition(data,"r161")
         groups=np.random.default_rng(164).permutation(800)%4
@@ -757,7 +782,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):
