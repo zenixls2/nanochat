@@ -388,3 +388,17 @@ Check the correction with an independent FP64 block projection and line
 search formula; verify loss, all other gradients and zero case. Compare
 only the reloaded 48,000-step endpoint with R161. Require the paired
 45-block bootstrap 95% upper limit for ΔBPB to be negative.
+
+R185 rejected. Reload 2.079527149, +0.010520 [0.005966,0.015455]
+vs R161 (13/45 improved), +0.178123 vs R104 (0/45). 633.86 s, 423.2
+MiB sampled RSS. FP64 max TV 2.635e−6 on 512 positions, zero flips.
+Unrestricted R87 0/2048, choice 516, strict zero. Separate guards passed.
+
+## R186: balanced group perturbations
+
+Proposal A: R161, uniform four positive and four negative signs per layer
+and step, broadcast over the batch. Multiply the eight hidden groups by
+1 ± 1/8, linearly annealing amplitude to zero over the last 8000 steps.
+For fixed group contributions y_i the exact output variance in squared
+norm is Σ‖y_i − mean(y)‖²/56 at full amplitude. No cross-entropy guarantee.
+Use the same endpoint and paired acceptance rule as R185.
