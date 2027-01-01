@@ -765,3 +765,19 @@ blocks. Reject late doubling. No validation scores or checkpoint.
 Change only the permutation seed from 161 to 163. Keep initialization
 seed 107 and the final 48k endpoint. Require the paired 95% upper limit
 for R163 minus R140 below zero for replication with a second mapping.
+
+Guarded training and reload passed. 608.39 s, 423.3 MiB, 2.073333219.
+Against R140: −0.005137 [−0.010033,+0.000024], 29/45 improved.
+Replication criterion missed. Against R161: +0.004326 [−0.000547,
++0.009282]; R104: +0.171929, no blocks won. R87 unrestricted zero.
+First 512 positions FP64 max TV 3.5242e−6, zero flips.
+
+## R164–165: shifted decoder bases
+
+Keep R161 inputs. Split 800 tail rows into four equal groups (seed 164).
+Restrict their decoder to the first 24 coefficients and matching basis
+rows, shifting output columns right by 24 times the group index in R164
+and zero in R165. Each full-column-rank coefficient block preserves the
+row space of its shifted basis. The stack can reach rank 96, witnessed
+by a basis [I,0]. Require rank 96 on reload and negative paired 95%
+upper limits for both total and tail contributions vs R165 and R161.

@@ -176,6 +176,7 @@ class ValueWalsh(bytes):
 
 
 def expand(p,multi=False,*,dense=False):
+    shifts=getattr(multi,"shifts",None)
     ends=multi.ends if isinstance(multi,ByteEnds) else None
     past="past_product" if isinstance(multi,PastProduct) else "past_mean" if isinstance(multi,PastMean) else None
     counter_rotate=isinstance(multi,CounterRotation)
@@ -344,6 +345,11 @@ def expand(p,multi=False,*,dense=False):
         first,last=ends
         z["decoder"]=embedding
         z["E"]=embedding+.25*(embedding[mx.array(first)]-embedding[mx.array(last)])
+        if shifts is not None:
+            tail=p["E"][:,:24]@p["Eproj"][:24]
+            cols=(np.arange(96)[None,:]-shifts[:,None])%96
+            tail=mx.take_along_axis(tail,mx.array(cols.astype("i")),axis=1)
+            z["decoder"]=mx.concatenate([p["head"],tail])[mx.array(order.astype("i"))]
     if counter_rotate:
         sign=mx.array((2*mask.astype("f")-1)[:,None])
         a,b=embedding[:,::2],embedding[:,1::2]

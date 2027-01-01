@@ -272,6 +272,11 @@ def oracle(params,x,multi=False,features=None):
     if multi is True or multi=="lift":
         e=e+.15*(e**2-(e**2).mean(0))/np.sqrt((e**2).mean(0)+1e-6)
     decoder=p.get("decoder",e)
+    if hasattr(condition,"shifts"):
+        decoder=e.copy()
+        for s in np.unique(condition.shifts):
+            ix=condition.shifts==s
+            decoder[np.flatnonzero(~mask)[ix]]=p["E"][ix,:24]@np.roll(p["Eproj"][:24],int(s),axis=1)
     if isinstance(condition,CounterRotation):
         q=np.kron(np.eye(48),np.array([[63.,16.],[-16.,63.]])/65)
         decoder=e.copy()
@@ -396,6 +401,15 @@ def check(multi=False,cool=False,adamw=False):
             first,last=multi.ends
             source=np.asarray(z["decoder"])
             plain=expand(p,SelectiveDecay(multi))
+            if hasattr(multi,"shifts"):
+                base=expand(p,ByteEnds(multi,multi.ends))
+                np.testing.assert_array_equal(table,np.asarray(base["E"]))
+                np.testing.assert_array_equal(source[mask],np.asarray(base["decoder"])[mask])
+                rank=96 if multi.shifts.any() else 24
+                assert np.linalg.matrix_rank(source[~mask])==rank
+                assert mx.max(mx.abs(predict(base,x)-predict(z,x))).item()>1e-7
+                print("PASS unchanged input and head; tail decoder rank",rank,flush=True)
+                source=np.asarray(base["decoder"])
             np.testing.assert_array_equal(source,np.asarray(plain["E"]))
             np.testing.assert_array_equal(table[first],source[first])
             np.testing.assert_array_equal(table[last],source[last])
@@ -659,6 +673,12 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name in ("r164","r165"):
+        mode=partition(data,"r161")
+        groups=np.random.default_rng(164).permutation(800)%4
+        assert np.all(np.bincount(groups)==200)
+        mode.shifts=groups*(24 if name=="r164" else 0)
+        return mode
     if name in ("r160","r161","r163"):
         import json
         from scripts.srn_bpe import restore
@@ -737,7 +757,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):

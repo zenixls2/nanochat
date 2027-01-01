@@ -24,7 +24,7 @@ def main(data,*extras):
     cfn.check(*cfn.config("r115"))
     modes={}
     for name,pin in extras:
-        if name in ("r133","r134","r135","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r149","r150","r152","r153","r154","r155","r156","r157","r158","r159","r160","r161","r163"):
+        if name in ("r133","r134","r135","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r149","r150","r152","r153","r154","r155","r156","r157","r158","r159","r160","r161","r163","r164","r165"):
             mask=cfn.partition(data,{"r135":"r133","r149":"r140","r159":"r140"}.get(name,name))
             assert mask==(data/name/"head.bits").read_bytes()
             assert len(mask)==(256 if name in ("r136","r146") else 128)
@@ -77,6 +77,9 @@ def main(data,*extras):
                         sv=np.linalg.svd(v,compute_uv=False)
                         print("R155",j,label,"rank",np.linalg.matrix_rank(v),"ratio",sv[-1]/sv[0])
             z=cfn.expand(p,mode)
+        if name in ("r164","r165","r161"):
+            tail=np.unpackbits(np.frombuffer(modes[name],np.uint8))==0
+            print(name,"tail decoder rank",np.linalg.matrix_rank(np.asarray(z["decoder"])[tail]))
         bits[name]=evaluate(name,lambda a:wide.predict(z,a),val,fixture)
         assert abs(bits[name].sum()/lengths.sum()-wide.score(z,val,3,16)[0])<2e-6
         if name in ("r157","r158"):
@@ -108,12 +111,12 @@ def main(data,*extras):
         for b,_ in extras[i+1:]:
             print(a,"minus",b)
             report(bits[a]-bits[b],lengths)
-            if a in ("r152","r153") and b=="r140":
+            if (a in ("r152","r153") and b=="r140") or (a=="r164" and b in ("r165","r161")):
                 assert modes[a]==modes[b]
                 head=np.unpackbits(np.frombuffer(modes[a],np.uint8))[val.numpy()].astype(bool)
                 assert head.any() and not head.all()
                 for label,sel in (("head",head),("tail",~head)):
-                    print(a.upper(),"minus R140",label,"contribution, all bytes")
+                    print(a.upper(),"minus",b,label,"contribution, all bytes")
                     report((bits[a]-bits[b])*sel,lengths)
             if (a,b)==("r146","r140"):
                 assert modes[a][:128]==modes[b]
