@@ -8,7 +8,8 @@ def initial(multi=False):
     if isinstance(multi,FrameOutput):
         from .cfn_frames import untie
         return untie(initial(multi[:128]),multi)
-    rng=np.random.default_rng(107)
+    seed=getattr(multi,"init_seed",107)
+    rng=np.random.default_rng(seed)
     def w(i,j,s=1.,groups=()):
         return mx.array(rng.normal(0,s/i**.5,(*groups,i,j)).astype("f"))
     def block(i,j,s=1.):
@@ -22,7 +23,7 @@ def initial(multi=False):
             scale=48**-.5 if key=="Eproj" else .1
             p[key]=mx.array(gen.normal(0,scale,shape).astype("f"))
     elif isinstance(multi,bytes):
-        rng_head=np.random.default_rng(107)
+        rng_head=np.random.default_rng(seed)
         p["head"]=mx.array(rng_head.normal(0,.1,(224,96)).astype("f"))
         p["E"]=mx.array(rng_head.normal(0,.1,(800,26)).astype("f"))
         p["Eproj"]=mx.array(rng_head.normal(0,26**-.5,(26,96)).astype("f"))

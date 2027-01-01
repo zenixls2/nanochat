@@ -1039,7 +1039,23 @@ def config(name):
     return mode,name in ("r110","r111","r112","r113","r114","r115","r117"),name=="r113"
 
 
+REPLICAS={"r202a":"r200","r202b":"r201","r202c":"r161"}
+
+
 def partition(data,name):
+    if name in REPLICAS:
+        mode=partition(data,REPLICAS[name])
+        old=initial(mode)
+        mode.init_seed=202
+        p=initial(mode)
+        for k in ("head","E","glu0","down3"):
+            assert not mx.array_equal(p[k],old[k]).item()
+        ref=ByteEnds(mode,mode.ends)
+        ref.init_seed=202
+        for k,v in initial(ref).items():
+            assert mx.array_equal(v,p[k]).item()
+        print("PASS matched R202 initialization",name,REPLICAS[name],mode.init_seed,flush=True)
+        return mode
     from scripts.srn_r93_control import digest
     if name in ("r200","r201"):
         mode=partition(data,"r161")
@@ -1196,7 +1212,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175","r176","r177","r180","r181","r188","r191","r194","r196","r197","r198","r200","r201") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in REPLICAS or out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175","r176","r177","r180","r181","r188","r191","r194","r196","r197","r198","r200","r201") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):

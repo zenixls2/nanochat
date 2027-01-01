@@ -680,3 +680,23 @@ Single-seed results cannot establish a robust improvement. Independent
 FP64 checks use full projections with complementary hidden masks. Before
 training compare λ=0 outputs and input gradients against the unsplit FFN
 and verify that coupling changes the output.
+
+Both training runs and the separate locked audit passed their fresh
+guards. R200 713.23 s / 430.3 MiB and R201 711.90 s / 423.8 MiB scored
+2.066393916 and 2.069934081 on reload. R200 minus R201 −0.003540
+[−0.008916,+0.001632], 25/45; minus R161 −0.002614 [−0.008126,+0.002791],
+27/45. R200 minus R104 +0.164990 (0/45), excess over R131 8.160%.
+First 512 max TV against FP64 6.92e−6 and 2.47e−6 with no argmax
+changes. Both R87 unrestricted and strict counts zero. Switching off
+coupling after training raised R200 to 2.699267375 (+0.632873,
+[+0.612067,+0.656135]). The model relies on coupling; the ablation
+does not estimate the benefit over training an uncoupled model.
+
+### R202: paired replication
+
+R202a/b/c repeat R200/R201/R161 respectively with initialization seed
+202 for both parameter generators. Keep the tokenizer permutation,
+frequency partition, data order, schedule and fixed 48k endpoint.
+Require identical initial parameter arrays across the three modes.
+Stop promotion if either control matches or beats the coupled model.
+Passing this second screen still requires additional seeds for adoption.

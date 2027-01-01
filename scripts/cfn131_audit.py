@@ -26,6 +26,7 @@ def main(data,*extras):
     for name,pin in extras:
         aliases={"r135":"r133","r149":"r140","r159":"r140","r185":"r161","r186":"r161","r190":"r161","r191":"r191","r194":"r194"}
         aliases.update(r196="r196",r197="r197",r198="r198",r200="r200",r201="r201")
+        aliases.update({k:k for k in cfn.REPLICAS})
         if name in aliases or name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175","r176","r177","r180","r181","r188"):
             mask=cfn.partition(data,aliases.get(name,name))
             assert mask==(data/name/"head.bits").read_bytes()
@@ -105,6 +106,21 @@ def main(data,*extras):
             print(name,"tail decoder rank",np.linalg.matrix_rank(np.asarray(z["decoder"])[tail]))
         bits[name]=evaluate(name,lambda a:wide.predict(z,a),val,fixture)
         assert abs(bits[name].sum()/lengths.sum()-wide.score(z,val,3,16)[0])<2e-6
+        if name in ("r200","r201"):
+            assert mode.cascade==(.25 if name=="r200" else 0.)
+            plain={k:v for k,v in z.items() if k!="cascade"}
+            zero=dict(z,cascade=mx.array(0.))
+            # Check the complete distribution at zero against the unsplit FFN.
+            u=wide.predict(plain,x)
+            v=wide.predict(zero,x)
+            tv=.5*mx.abs(u-v).sum(-1).max().item()
+            assert tv<1e-4,tv
+            print(name,"zero vs unsplit max TV",tv)
+            if name=="r200":
+                control=evaluate("R200 zero coupling",lambda a:wide.predict(zero,a),val,fixture)
+                assert abs(control.sum()/lengths.sum()-wide.score(zero,val,3,16)[0])<2e-6
+                print("R200 zero minus trained coupling")
+                report(control-bits[name],lengths)
         if name in ("r157","r158"):
             plain=cfn.expand(p,cfn.SelectiveDecay(mode))
             baseline=wide.predict(plain,x)
