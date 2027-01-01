@@ -423,3 +423,21 @@ Prioritize a group if both lower bounds exceed 0.085 bits per byte.
 Explore mean marginal gains over all 24 orders and pair interactions
 averaged across the four remaining settings. The comparison includes
 Adam parameterization effects and unequal added coordinate counts.
+
+All 16 arms passed initialization, causal and gradient checks under
+the fresh guard (`H22/r22/r147.log`, sampled worker peak 439.8 MiB).
+Releasing all four groups reduced suffix BPB by 0.217162
+[0.213369, 0.220973]. Positive numbers below denote reductions.
+
+| Group | First (simultaneous interval) | Last (simultaneous interval) | Shapley |
+|---|---:|---:|---:|
+| FFN | .147600 [.143524,.151583] | .089583 [.086605,.092553] | .115595 |
+| Lag | .011824 [.009173,.014473] | .004008 [.001975,.005965] | .005152 |
+| Field | .024033 [.021441,.026629] | .009586 [.007783,.011463] | .013903 |
+| Lexical | .116494 [.113137,.120208] | .054118 [.051288,.057087] | .082513 |
+
+Only FFN cleared both bounds. FFN and lexical gains overlap: mean
+interaction −.050760 [−.052036,−.049438]. The lexical group actually
+has a larger mean gain per added coordinate (.491 vs .299 BPB per
+million, simple ratios). Neither ratio estimates the effect of moving
+a few parameters. These are diagnostic training-stream contrasts only.
