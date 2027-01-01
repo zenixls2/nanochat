@@ -733,3 +733,18 @@ First preflight stopped before training (TV 0.002005): conversion to
 the Walsh layout dropped μ. Capture both coefficients before conversion.
 The fresh run passed the unchanged FP64 threshold, explicit coefficient
 check, μ=0 recovery of R200 outputs and input gradients, and intervention.
+
+R203 finished in 741.13 training seconds, 432.8 MiB sampled RSS. The
+separately guarded reload of `f3dbce5679f89e02ef68b9c836b68272e9fe33131faf5dc5d76aee4d2ef9081c`
+scored 2.067028749 BPB. Paired differences (95% block bootstrap):
+
+| reference | R203 − reference | interval | blocks won |
+|---|---:|---:|---:|
+| R200 | +0.000635 | [−0.005441, +0.007049] | 20/45 |
+| R161 | −0.001979 | [−0.006388, +0.002465] | 26/45 |
+| R104full | +0.165624 | [+0.157399, +0.174860] | 0/45 |
+
+Missed the screen. Keep R200. Relative excess over R131 was 8.194%.
+First 512 positions: max FP64 TV 2.974e−6, no argmax changes, μ=0 vs
+two-stage execution of these same weights max TV 3.875e−6. R87 unrestricted
+0/2048, forced choice 496/2048, zero strict groups in either mode.
