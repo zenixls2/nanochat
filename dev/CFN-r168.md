@@ -443,3 +443,27 @@ wide 3.669116693 (1067.00 s), paired difference +0.001423360
 nor harm is resolved. The guard passed, including independent FP64
 rotation, control identity, intervention, causal scan gradients and
 suffix replay. Sampled worker peak 575.2 MiB. No validation BPB.
+
+## R188: fix value scale and add cross-group reads
+
+For F(x)=D[SiLU(Ax) ⊙ Bx] use a full 96-square A, four 24-square
+blocks in D, and B with unit diagonal, 23 trainable within-block entries
+and one from the next block per row. Total 9216+2304+2304=13824 per
+layer. Initialize free B entries at SD 0.5/√24 and D at 0.28/√30.
+MLX expands compact arrays once per update; FP64 uses blocks directly.
+
+At A=B=D=I suppose a parameter variation vanishes for all real x.
+In the meromorphic extension near x_i=iπ, the double pole of SiLU′
+forces δA_i x to vanish on that hyperplane, hence δA_i=0. The remaining
+simple pole gives x_i δD[:,i]+e_i δB_i x=0. Since δB_ii=0 both variations
+vanish. Finitely many real evaluation points therefore witness full
+parameter rank; analyticity gives generic local independence for an
+isolated layer on unrestricted inputs. Conditioning on learned inputs
+remains unknown.
+
+Seed 107, fixed 48,000 steps, 429.39 s and 424.9 MiB sampled RSS.
+Reload 2.089318622 BPB, +0.020311 [0.015909,0.024887] vs R161 (5/45
+improved), +0.187914 vs R104 (0/45), 9.360% above R131. Reject.
+Changing hidden width from 384 to 96 confounds attribution to the scale
+constraint. Both guarded jobs passed; first 512 FP64 max TV 3.566e−6,
+zero flips. R87 vocabulary 0/2048, choice 492, strict zero.

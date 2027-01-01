@@ -25,7 +25,7 @@ def main(data,*extras):
     modes={}
     for name,pin in extras:
         aliases={"r135":"r133","r149":"r140","r159":"r140","r185":"r161","r186":"r161"}
-        if name in aliases or name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175","r176","r177","r180","r181"):
+        if name in aliases or name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175","r176","r177","r180","r181","r188"):
             mask=cfn.partition(data,aliases.get(name,name))
             assert mask==(data/name/"head.bits").read_bytes()
             assert len(mask)==(256 if name in ("r136","r146") else 128)

@@ -32,7 +32,11 @@ def initial(multi=False):
             p["delta"]=mx.zeros((224,4))
     for s in "0123":
         p["lag"+s]=block(12,12,.35)
-        if isinstance(multi,FreeDown):
+        if getattr(multi,"unit_read",False):
+            p["global"+s]=w(96,96)
+            p["cross"+s]=w(24,24,.5,(4,))
+            p["down"+s]=w(24,24,.28/1.25**.5,(4,))
+        elif isinstance(multi,FreeDown):
             p["mix"+s]=w(24,48,groups=(4,))
             p["down"+s]=w(96,96,.28)
         elif isinstance(multi,CoordinateGate):
@@ -315,7 +319,19 @@ def expand(p,multi=False,*,dense=False):
         rotate=mx.array(np.kron(h,np.eye(12,dtype="f"))*(8**-.5))
     for i,s in enumerate("0123"):
         z["lag"+s]=shuffle(diag(p["lag"+s]),i)
-        if sparse:
+        if "global"+s in p:
+            # Rows are inputs, columns hidden units. Reuse each diagonal
+            # coefficient for the corresponding input in the next group.
+            r,c=np.indices((96,96))
+            same=r//24==c//24
+            index=24*c+r%24
+            def gather(a,mask):
+                ids=mx.array(np.where(mask,index,2304).astype("i"))
+                return mx.pad(a.reshape(-1),[(0,1)])[ids]
+            value=mx.eye(96)+gather(p["cross"+s],(same&(r!=c))|(r==(c+24)%96))
+            z["glu"+s]=mx.concatenate([p["global"+s],value],1)
+            z["down"+s]=gather(p["down"+s],same).T
+        elif sparse:
             coords=next(edges)
             gate,value=mx.split(p["glu"+s],2,-1)
             z["glu"+s]=mx.concatenate([sparse_map(w,coords[j]).T

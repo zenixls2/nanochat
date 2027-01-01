@@ -257,6 +257,18 @@ def oracle(params,x,multi=False,features=None):
                 readout*=b_gate
             h=h+readout
         before=norm(h)
+        if "global"+s in p:
+            a=before@p["global"+s]
+            chunks=np.split(before,4,-1)
+            updates=[]
+            for j,(part,w,down_block,g) in enumerate(zip(chunks,p["cross"+s],p["down"+s],np.split(a,4,-1))):
+                diag=np.diag(w)
+                value=part+part@(w-np.diag(diag)).T+chunks[(j+1)%4]*diag
+                updates.append((value*g*sig(g))@down_block)
+            h=h+np.concatenate(updates,-1)
+            if i==0:
+                local=norm(h)
+            continue
         if isinstance(condition,FreeDown):
             for _ in range(i):
                 before=before.reshape(b,t,12,8).swapaxes(-1,-2).reshape(b,t,96)
@@ -462,6 +474,17 @@ def check(multi=False,cool=False,adamw=False):
             assert mx.abs(whole-feed(other,h,"0",u)).max().item()>1e-5
             print("PASS pair FFN rolling six-input replay and placement",flush=True)
         table=np.asarray(z["E"])
+        if getattr(multi,"unit_read",False):
+            for s in "0123":
+                assert sum(p[k+s].size for k in ("global","cross","down"))==13824
+                mat=np.asarray(z["glu"+s][:,96:])
+                assert (np.diag(mat)==1).all() and (np.count_nonzero(mat,axis=0)==25).all()
+                def total(q):
+                    u=expand(dict(p,**{"cross"+s:q}),multi)["glu"+s][:,96:]
+                    return (u*u).sum()
+                q=p["cross"+s]
+                compare(mx.grad(total)(q),2*q,1e-6,0)
+            print("PASS R188 fixed diagonal, cross-group isometric adjoint and budget",flush=True)
         if hasattr(multi,"pairs166"):
             plain=expand(p,SelectiveDecay(multi))
             source=np.asarray(z["decoder"])
@@ -920,6 +943,10 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name=="r188":
+        mode=partition(data,"r161")
+        mode.unit_read=True
+        return mode
     if name=="r181":
         mode=partition(data,"r161")
         mode.oct_down=True
@@ -1047,7 +1074,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175","r176","r177","r180","r181") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175","r176","r177","r180","r181","r188") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):
