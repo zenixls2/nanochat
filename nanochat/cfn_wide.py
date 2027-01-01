@@ -83,6 +83,9 @@ def past_mix(z,product,scale):
 
 
 def feed(p,h,s,u):
+    if "anchor" in p:
+        from .srn_metal import glu
+        return glu(norm(h)@p["glu"+s]+p["anchor"])@p["down"+s]
     if "past_product" in p or "past_mean" in p:
         from .srn_metal import glu
         key="past_product" if "past_product" in p else "past_mean"

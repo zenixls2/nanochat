@@ -55,6 +55,12 @@ def initial(multi=False):
             p["src"+s]=block(12,20,.65)
             p["read"+s]=block(12,12,.22)
             p["clock"+s]=mx.linspace(-4.,1.,16)
+    if getattr(multi,"split_down",False):
+        for s in "12":
+            p["glu"+s]=p["glu"+s].reshape(8,12,2,48)[...,:32].reshape(8,12,64)
+            p["down"+s]=p["down"+s][:,:32]*(48/32)**.5
+        for s in "03":
+            p["second"+s]=p["down"+s]+mx.zeros_like(p["down"+s])
     if multi=="compact":
         p["byte_bias"]=mx.zeros((256,))
     if multi=="hybrid":
@@ -179,6 +185,7 @@ def expand(p,multi=False,*,dense=False):
     shifts=getattr(multi,"shifts",None)
     pairs166=getattr(multi,"pairs166",None)
     delayed=getattr(multi,"delayed",False)
+    anchored=getattr(multi,"anchored",False)
     ends=multi.ends if isinstance(multi,ByteEnds) else None
     past="past_product" if isinstance(multi,PastProduct) else "past_mean" if isinstance(multi,PastMean) else None
     counter_rotate=isinstance(multi,CounterRotation)
@@ -333,6 +340,8 @@ def expand(p,multi=False,*,dense=False):
             up=up.swapaxes(1,2).reshape(96,-1)
             z["glu"+s]=shuffle(rotate@up if multi is True else up,i)
             z["down"+s]=mx.array(frames()[i].astype("f")) if frame else diag(p["down"+s])
+            if "second"+s in p:
+                z["down"+s]=mx.concatenate([z["down"+s][:,:48],diag(p["second"+s])[:,48:]],1)
             if interleave:
                 z["down"+s]=weave(z["down"+s].T).T
         if i:
@@ -377,6 +386,8 @@ def expand(p,multi=False,*,dense=False):
         z[retention]=mx.array(1.)
     if delayed:
         z["delayed"]=mx.array(1.)
+    if anchored:
+        z["anchor"]=mx.concatenate([mx.zeros((384,)),mx.full((384,),.125)])
     if pairs:
         z[pairs]=mx.array(.5)
     if evidence:

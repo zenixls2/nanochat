@@ -93,6 +93,10 @@ def oracle(params,x,multi=False,features=None):
                 return np.stack([sum((blocks[:,:,r]@p[k][(c-r)%4])*h[r,c]
                                      for r in range(4)) for c in range(4)],2)/2
             groups=a.reshape(*a.shape[:2],8,-1)
+            if getattr(condition,"split_down",False) and k in ("down0","down3"):
+                return np.stack([sum(h[r,c]*(groups[:,:,r]@
+                    p[k if c<4 else "second"+k[-1]][(c-r)%8]) for r in range(8))
+                    for c in range(8)],axis=2)/np.sqrt(8)
             if isinstance(condition,Rotated) and k.startswith(("glu","down")):
                 up=k.startswith("glu")
                 pieces=[]
@@ -246,6 +250,8 @@ def oracle(params,x,multi=False,features=None):
                 local=norm(h)
             continue
         a,c=np.split(mul(before,"glu"+s,i),2,-1)
+        if getattr(condition,"anchored",False):
+            c=c+1/8
         if isinstance(condition,(LagPairs,SamePairs)):
             a,c=a.copy(),c.copy()
             for slot in range(6):
@@ -469,6 +475,52 @@ def check(multi=False,cool=False,adamw=False):
             assert np.all(diff[...,mask]==0) and diff[...,~mask].max()>1e-6
             assert diff.min()>-1e-6
             print("PASS R142 tail-only logit intervention",flush=True)
+        if getattr(multi,"split_down",False):
+            base=initial(ByteEnds(multi,multi.ends))
+            orig=expand(base,ByteEnds(multi,multi.ends))
+            for k in base:
+                if not k.startswith(("glu","down","other","out","gateproj")):
+                    assert mx.array_equal(p[k],base[k]).item()
+            for s in "12":
+                assert z["glu"+s].shape==(96,512) and z["down"+s].shape==(256,96)
+            for s in "03":
+                name="down"+s
+                assert mx.array_equal(z[name],orig[name]).item()
+                changed=expand({**p,"second"+s:-p["second"+s]},multi)[name]
+                assert mx.array_equal(changed[:,:48],z[name][:,:48]).item()
+                assert mx.array_equal(changed[:,48:],-z[name][:,48:]).item()
+                p["second"+s]=.04*mx.random.normal((8,48,12))
+            z=expand(p,multi)
+            precision(p,x,multi)
+            print("PASS R170 split output halves, independent FP64 and seed replay",flush=True)
+        if getattr(multi,"anchored",False):
+            from nanochat.cfn_wide import feed
+            original=expand(p,ByteEnds(multi,multi.ends))
+            assert set(z)-set(original)=={"anchor"}
+            for key in original:
+                assert mx.array_equal(z[key],original[key]).item()
+            # Scale every tied value column and reciprocally scale its down row.
+            # The finite output change must match the 48 analytic directions.
+            scale=mx.linspace(.6,1.4,48)
+            h=mx.random.normal((2,64,96))
+            for s in "0123":
+                q=dict(p)
+                a,b=mx.split(p["glu"+s],2,-1)
+                q["glu"+s]=mx.concatenate([a,b*scale],-1)
+                q["down"+s]=p["down"+s]/scale[None,:,None]
+                changed=expand(q,multi)
+                plain={k:v for k,v in changed.items() if k!="anchor"}
+                compare(feed(plain,h,s,h),feed(original,h,s,h),3e-6,1e-5)
+                u=np.asarray(h,dtype=np.float64).reshape(-1,96)
+                u/=np.sqrt((u*u).mean(1,keepdims=True)+1e-5)
+                gate=u@np.asarray(z["glu"+s])[:,:384]
+                directions=np.einsum("tgj,gjd->tdj",(gate/(1+np.exp(-gate))).reshape(-1,8,48),
+                                     np.asarray(z["down"+s]).reshape(8,48,96))/8
+                assert np.linalg.matrix_rank(directions.reshape(-1,48))==48
+                expected=directions@(1/np.asarray(scale,dtype=np.float64)-1)
+                diff=feed(changed,h,s,h)-feed(z,h,s,h)
+                np.testing.assert_allclose(np.asarray(diff).reshape(-1,96),expected,atol=3e-6)
+            print("PASS R168 reciprocal scaling and 48 independent responses per FFN",flush=True)
         if getattr(multi,"delayed",False):
             from nanochat.cfn_wide import read
             original=expand(p,ByteEnds(multi,multi.ends))
@@ -713,6 +765,14 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name=="r170":
+        mode=partition(data,"r161")
+        mode.split_down=True
+        return mode
+    if name=="r168":
+        mode=partition(data,"r161")
+        mode.anchored=True
+        return mode
     if name=="r167":
         mode=partition(data,"r161")
         mode.delayed=True
@@ -807,7 +867,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):
