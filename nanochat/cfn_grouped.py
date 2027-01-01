@@ -32,7 +32,10 @@ def initial(multi=False):
             p["delta"]=mx.zeros((224,4))
     for s in "0123":
         p["lag"+s]=block(12,12,.35)
-        if isinstance(multi,CoordinateGate):
+        if isinstance(multi,FreeDown):
+            p["mix"+s]=w(24,48,groups=(4,))
+            p["down"+s]=w(96,96,.28)
+        elif isinstance(multi,CoordinateGate):
             p["coord"+s]=w(96,96)
             p["down"+s]=w(48,48,.28,(2,))
         elif isinstance(multi,FourFFN):
@@ -63,6 +66,19 @@ def initial(multi=False):
 
 class SelectiveDecay(bytes):
     """R133 with write-dependent field retention."""
+
+
+class FreeDown(SelectiveDecay):
+    """R155: Walsh-conjugated blocks and unconstrained output."""
+
+
+def conjugate(a):
+    # H diag(a) H / 4 has block (i,j) equal to Walsh coefficient i XOR j.
+    x,y,z,w=mx.split(a,4,axis=0)
+    h=mx.concatenate([x+y+z+w,x-y+z-w,x+y-z-w,x-y-z+w],0)*.25
+    i=mx.arange(4)
+    blocks=h[i[:,None]^i[None,:]]
+    return blocks.reshape(4,4,24,2,24).transpose(0,2,3,1,4).reshape(96,192)
 
 
 class CoordinateGate(SelectiveDecay):
@@ -254,6 +270,9 @@ def expand(p,multi=False,*,dense=False):
             z["glu"+s]=mx.concatenate([sparse_map(w,coords[j]).T
                                        for j,w in enumerate((gate,value))],1)
             z["down"+s]=sparse_map(p["down"+s],coords[2])
+        elif "mix"+s in p:
+            z["glu"+s]=shuffle(conjugate(p["mix"+s]),i)
+            z["down"+s]=p["down"+s]
         elif "coord"+s in p:
             z["coord"+s],z["down"+s]=p["coord"+s],p["down"+s]
         elif "up"+s in p:

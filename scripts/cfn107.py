@@ -49,7 +49,10 @@ def basis(mode):
     return np.array([eye[np.arange(8)^d]*h for d in range(8)])
 
 
-def oracle(params,x,multi=False):
+from nanochat.cfn_grouped import FreeDown,conjugate
+
+
+def oracle(params,x,multi=False,features=None):
     condition=multi
     if isinstance(multi,bytes) or multi in ("bilateral","left","signed","hybrid","pair","silu72"):
         multi="walsh"
@@ -185,6 +188,20 @@ def oracle(params,x,multi=False):
                 readout*=b_gate
             h=h+readout
         before=norm(h)
+        if isinstance(condition,FreeDown):
+            for _ in range(i):
+                before=before.reshape(b,t,12,8).swapaxes(-1,-2).reshape(b,t,96)
+            basis4=np.kron(np.array([[1,1,1,1],[1,-1,1,-1],[1,1,-1,-1],[1,-1,-1,1]])/2,np.eye(24))
+            parts=np.split(before@basis4,4,-1)
+            mixed=np.stack([v@m for v,m in zip(parts,p["mix"+s])],-2)
+            a,c=[v.reshape(b,t,96)@basis4.T for v in np.split(mixed,2,-1)]
+            hidden=a*sig(a)*c
+            if features is not None:
+                features.append(hidden)
+            h=h+hidden@p["down"+s]
+            if i==0:
+                local=norm(h)
+            continue
         if isinstance(condition,CoordinateGate):
             a=before@p["coord"+s]
             v=before*a*sig(a)
@@ -355,6 +372,19 @@ def check(multi=False,cool=False,adamw=False):
             plain={k:v for k,v in z.items() if k not in ("selective","fixed")}
             assert mx.max(mx.abs(predict(plain,x)-predict(z,x))).item()>1e-7
             print("PASS FP64 recurrent field and retention intervention",type(multi).__name__,flush=True)
+        if isinstance(multi,FreeDown):
+            h4=mx.array([[1.,1.,1.,1.],[1.,-1.,1.,-1.],[1.,1.,-1.,-1.],[1.,-1.,-1.,1.]])*.5
+            def ref(w):
+                blocks=mx.einsum("ia,akl,ja->ikjl",h4,w,h4)
+                return mx.concatenate([v.reshape(96,96) for v in mx.split(blocks,2,-1)],1)
+            probe=mx.random.normal((96,192))
+            for s in "0123":
+                w=p["mix"+s]
+                compare(conjugate(w),ref(w),1e-6,1e-5)
+                def grad(fn):
+                    return mx.grad(lambda a:(fn(a)*probe).sum())(w)
+                compare(grad(conjugate),grad(ref),2e-6,1e-5)
+            print("PASS R155 conjugation and adjoint",flush=True)
         if isinstance(multi,CoordinateGate):
             from nanochat.cfn_wide import coordinate_feed
             rng=np.random.default_rng(154)
@@ -565,6 +595,8 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name=="r155":
+        return FreeDown(partition(data,"r133"))
     if name=="r154":
         return CoordinateGate(partition(data,"r133"))
     if name=="r153":
@@ -614,7 +646,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):

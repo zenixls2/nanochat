@@ -24,7 +24,7 @@ def main(data,*extras):
     cfn.check(*cfn.config("r115"))
     modes={}
     for name,pin in extras:
-        if name in ("r133","r134","r135","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r149","r150","r152","r153","r154"):
+        if name in ("r133","r134","r135","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r149","r150","r152","r153","r154","r155"):
             mask=cfn.partition(data,{"r135":"r133","r149":"r140"}.get(name,name))
             assert mask==(data/name/"head.bits").read_bytes()
             assert len(mask)==(256 if name in ("r136","r146") else 128)
@@ -62,6 +62,20 @@ def main(data,*extras):
             p=load(data,name,pin,cfn.initial(mode))
             assert sum(v.size for v in p.values())==122144
             cfn.precision(p,x,mode)
+            if name=="r155":
+                from scripts.srn_r93_control import blocks,digest
+                cache=data/"r93control/train.u16"
+                assert digest(cache)=="46c671ffff67150ffd3b72324bc4ad1c578c78beb610ac5d06a0a4579ce0cf8d"
+                last=next(blocks(cache,47999,48000,torch.Generator()))[0]
+                feats=[]
+                cfn.oracle(p,np.asarray(last.T[:2]),mode,features=feats)
+                assert len(feats)==4
+                for j,h in enumerate(feats):
+                    rows=h.reshape(128,96)
+                    np.testing.assert_allclose(rows[0],rows[64],atol=1e-10)
+                    for label,v in (("first96",rows[:96]),("skip_second_BOS",np.delete(rows,64,0)[:96])):
+                        sv=np.linalg.svd(v,compute_uv=False)
+                        print("R155",j,label,"rank",np.linalg.matrix_rank(v),"ratio",sv[-1]/sv[0])
             z=cfn.expand(p,mode)
         bits[name]=evaluate(name,lambda a:wide.predict(z,a),val,fixture)
         assert abs(bits[name].sum()/lengths.sum()-wide.score(z,val,3,16)[0])<2e-6

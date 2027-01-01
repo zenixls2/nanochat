@@ -617,3 +617,22 @@ first 512 positions 2.814e−6 and 2.577e−6 respectively, no flips.
 R87 unrestricted 0/2048 for both; four-choice 520 and 505, no strict
 groups. Intervals resample 45 validation blocks; they omit training seed
 variation and repeated development-set selection.
+
+## R155: unrestricted FFN output
+
+Each layer uses four 24×24 gate and value blocks conjugated by the normalized
+4-way Walsh transform, followed by a free 96×96 projection. This moves
+capacity to the output while reducing hidden width from 384 to 96. For
+generic hidden features of full row rank, this projection can interpolate
+96 arbitrary output vectors. The first 96 positions of the last training
+batch include two identical BOS contexts: all four matrices had rank 95.
+Skipping the second BOS and taking one more position restored rank 96;
+smallest/largest singular values were 0.000131, 0.000421, 0.000587,
+0.000138. Exact interpolation can be poorly conditioned.
+
+122,144 FP32 parameters, same seed and 48,000 updates. 424.61 s, 421.8 MiB
+sampled worker RSS. Reload 2.089584097 BPB, +0.011114 vs R140 (paired
+95% [0.006038, 0.016427], 12/45 improved), +9.374% vs R131. Reject.
+Fresh guarded training and audit passed (`H22/r22/r155{,audit}.log`);
+first 512 positions FP64 max TV 5.174e−6, zero flips; R87 unrestricted
+0/2048, four-choice 507, no strict groups. Single seed, reused validation.
