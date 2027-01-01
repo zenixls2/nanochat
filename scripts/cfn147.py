@@ -74,8 +74,8 @@ def check(mode):
         print("PASS arm",arm,"parameters",n,"initial equivalence, causality, all gradients",flush=True)
 
 
-def run(mode,arm,cache,sizes):
-    p,f=setup(mode,arm,cf.initial(mode))
+def run(mode,arm,cache,sizes,factory=setup):
+    p,f=factory(mode,arm,cf.initial(mode))
     m={k:mx.zeros_like(a) for k,a in p.items()}
     v=m.copy()
     @mx.compile

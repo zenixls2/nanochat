@@ -511,3 +511,27 @@ FP64 max TV 2.837e−6 over 512 positions, zero flips. R87 unrestricted
 audits passed separate guards. Logs: `H22/r22/r{149,150}{,audit}.log`.
 The intervals reflect resampling reused validation blocks, excluding
 seed and hardware variability.
+
+## R151: decompose the R147 lexical gain
+
+Use the R147 training-prefix and suffix protocol, starting from the
+same expanded R140 random weights. Keep the bias factorization and
+all nonlexical maps fixed in design. Check identical initialization,
+gradient addition for tied tables, separate write paths, scan gradients
+and causality before training. No validation data or checkpoint exports.
+
+| Arm | Input | Decoder | Output maps | Parameters |
+|---|---|---|---|---:|
+| A | partitioned | tied | Walsh | 122144 |
+| B | partitioned | independent partitioned | Walsh | 166944 |
+| C | dense | independent partitioned | Walsh | 220448 |
+| D | partitioned | independent dense | Walsh | 220448 |
+| E | dense | independent dense | Walsh | 273952 |
+| F | dense | independent dense | dense | 290080 |
+
+Estimate AB (untying), BC and DE (input), BD and CE (decoder), EF
+(output maps) as first minus second BPB. Require lower simultaneous
+95% bounds above .029124 for priority, in both backgrounds for input
+and decoder. Bonferroni over six comparisons; AF is a separate replay
+check against R147. These interventions change capacity and optimization.
+Unbinding all tokens cannot identify a frequency-specific effect.
