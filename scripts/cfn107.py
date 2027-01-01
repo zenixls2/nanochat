@@ -659,7 +659,7 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
-    if name in ("r160","r161"):
+    if name in ("r160","r161","r163"):
         import json
         from scripts.srn_bpe import restore
         path=data/"r95full/bpe.json"
@@ -669,8 +669,12 @@ def partition(data,name):
         assert len(ranks)==1015 and all(r and tok.decode_single_token_bytes(i)==r for i,r in enumerate(ranks))
         singles=np.array([ranks.index(bytes([b])) for b in range(256)],dtype="i")
         assert len(set(singles))==256
-        if name=="r161":
-            singles=np.random.default_rng(161).permutation(singles)
+        if name!="r160":
+            original=singles
+            singles=np.random.default_rng(int(name[1:])).permutation(original)
+            assert np.array_equal(np.sort(singles),np.sort(original))
+            if name=="r163":
+                assert not np.array_equal(singles,np.random.default_rng(161).permutation(original))
         ends=np.zeros((2,1024),dtype="i")+singles[0]
         for i,r in enumerate(ranks):
             ends[:,i]=singles[r[0]],singles[r[-1]]
@@ -733,7 +737,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):

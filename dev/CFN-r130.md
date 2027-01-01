@@ -754,3 +754,14 @@ loss over the last 4,096 training batches, divided by their byte count.
 Bootstrap 64 consecutive blocks in pairs, 10,000 draws. For baseline
 minus doubled, a positive lower 95% limit supports doubling; a nonpositive
 upper limit rejects it. This tests late adaptation on one stream only.
+
+Guarded run passed, including agreement of the moments at the fork.
+Over 21,424,675 training bytes the rates gave 2.066367561 and 2.067419429
+bits/byte. Savings −0.001052 [−0.001204, −0.000862], positive in 2/64
+blocks. Reject late doubling. No validation scores or checkpoint.
+
+## R163: independent byte permutation
+
+Change only the permutation seed from 161 to 163. Keep initialization
+seed 107 and the final 48k endpoint. Require the paired 95% upper limit
+for R163 minus R140 below zero for replication with a second mapping.
