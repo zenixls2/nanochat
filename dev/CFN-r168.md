@@ -506,3 +506,40 @@ R161 (17/45 improved), +0.171858 vs R104 (0/45), +8.520% vs R131.
 passed. First 512 FP64 max TV 2.505e−6, zero flips. R87 unrestricted
 0/2048, choice 488, strict zero. Initial conditioning did not predict
 better BPB; persistence of the spectral change was not measured.
+
+## R191: ordered group pairs
+
+Give each ordered pair of 12-dimensional groups (i,j) six hidden units.
+Read gates from i and values from j. Write into group (i+j) modulo 8,
+then apply the normalized Walsh transform across output groups. This
+costs 64×6×(12+12+12) = 13,824 independent FP32 scalars per layer.
+For a single post-mixing output, the even part under input negation
+of each term is half a product of linear forms since SiLU(t)−SiLU(−t)=t.
+The two orientations give 12 rank-one terms per unordered pair. Any
+12×12 bilinear block can therefore be represented for that scalar,
+simultaneously over all distinct pairs. Output coordinates share
+the factors, so the result does not extend to arbitrary output tensors.
+Compare the fixed seed-107 endpoint with R161 using the same paired rule.
+
+Reject. 591.99 s, 425.0 MiB sampled RSS. Reload 2.079692369,
++0.010685 [0.006081,0.015176] vs R161 (11/45 wins), +0.178288 vs
+R104 (0/45). First 512 FP64 max TV 2.840e−6, zero flips. R87
+unrestricted zero, choice 501, strict zero. Both guarded runs passed.
+
+## R192: transfer of a normalized FFN gradient
+
+Randomly pair the same 64 training suffix documents into 32 ordered
+pairs. At frozen parameters take the unit negative gradient of A's mean
+NLL for one FFN. Measure the norm of its linearized FFN output change
+on B and first-order NLL decrease on B. Compare to 64 random per-position
+sign patterns and their negatives (identical response norms, exactly zero
+mean signed decrease). Bootstrap pairs 10,000 times, marginal 95% intervals.
+No updates. R188 has 96 hidden units; R161 and folded R190 have 384.
+
+R161 response excess by layer: 1.095, 0.380, 0.509, 0.148 (first three
+intervals exclude zero). Corresponding decreases: −0.000585, 0.000901,
+−0.000959, −0.000471 nats/token per unit step, all intervals include
+zero. R188−R161 decrease intervals also all include zero. R190−R161
+layer 2 +0.002591 [0.000091,0.005203] is exploratory given multiple
+comparisons. No evidence here that R188 has worse first-order transfer.
+Guard, shifted NLL, zero intervention and first-pair full gradient checks passed.

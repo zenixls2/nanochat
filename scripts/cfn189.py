@@ -2,7 +2,7 @@
 from scripts.cfn182 import suffix,load,cf,mx,np,torch,Path,sys,predict
 
 
-def trace(p,mode,s,inputs):
+def operators(p,mode,s):
     keys=[k+s for k in ("global","cross","glu","down") if k+s in p]
     cuts=np.cumsum([p[k].size for k in keys])
     assert cuts[-1]==13824
@@ -23,6 +23,11 @@ def trace(p,mode,s,inputs):
         dg,dv=mx.split(x@(a-u0),2,-1)
         r=mx.sigmoid(g)
         return ((r*(1+g*(1-r))*dg*v+g*r*dv)@d+(g*r*v)@(b-d0))
+    return w,forward,tangent
+
+
+def trace(p,mode,s,inputs):
+    w,forward,tangent=operators(p,mode,s)
     @mx.compile
     def gram(v,x):
         y=tangent(v,x)

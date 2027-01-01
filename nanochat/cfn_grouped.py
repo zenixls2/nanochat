@@ -186,6 +186,7 @@ class ValueWalsh(bytes):
 
 
 def expand(p,multi=False,*,dense=False):
+    pair191=getattr(multi,"pair191",False)
     routes=getattr(multi,"routes",None)
     amplitude=getattr(multi,"amplitude",None)
     quartic=getattr(multi,"quartic",False)
@@ -331,6 +332,16 @@ def expand(p,multi=False,*,dense=False):
             value=mx.eye(96)+gather(p["cross"+s],(same&(r!=c))|(r==(c+24)%96))
             z["glu"+s]=mx.concatenate([p["global"+s],value],1)
             z["down"+s]=gather(p["down"+s],same).T
+        elif pair191:
+            a,b=np.indices((8,8)).reshape(2,-1).repeat(6,axis=1)
+            def coords(g):
+                return g[:,None]*12+np.arange(12)
+            gate,value=mx.split(p["glu"+s],2,-1)
+            z["glu"+s]=mx.concatenate([sparse_map(w.swapaxes(1,2),coords(g)).T
+                                       for w,g in ((gate,a),(value,b))],1)
+            h=np.array([[(-1)**((r&c).bit_count()) for c in range(8)] for r in range(8)])
+            signs=mx.array((h[(a+b)%8]/np.sqrt(8)).astype("f"))
+            z["down"+s]=(p["down"+s].reshape(384,1,12)*signs[:,:,None]).reshape(384,96)
         elif sparse:
             coords=next(edges)
             gate,value=mx.split(p["glu"+s],2,-1)
