@@ -633,3 +633,30 @@ cache adds 6.75 MiB during training, excluded from checkpoint size.
 The initial precheck rejected the Walsh fallback before any optimizer
 step. Capture the frame array before reducing the partition to a mode
 string. On retry all four layer comparisons passed unchanged tolerances.
+
+Guarded training 611.09 s, sampled worker RSS 443.5 MiB. Separate guarded
+reload 2.074341838 BPB; vs R197 +0.000309 [−0.004307,+0.004872], 24/45;
+vs R161 +0.005334 [+0.001573,+0.009090], 18/45; vs R104 +0.172937,
+0/45. R131 excess 8.576%. First 512 FP64 max TV 2.91e−6, zero flips;
+R87 unrestricted 0/2048. Reject the extra frame cost.
+
+### R199: equivalent parameterizations diverge during warmup
+
+For the linear Walsh expansion L, R197 computes L(W0)+L(D) and R161
+computes L(W0+D). With zero initial D and Adam without weight decay,
+translation preserves gradients and updates in exact arithmetic.
+Fresh guarded replay of the first 512 training batches passed. Folded
+initial weights matched exactly. First moments differed from step 1,
+loss from step 3 (intermittently). Maximum down-weight differences:
+
+| Step | Same R197 state, two expansions | Separate trajectories |
+|---:|---:|---:|
+| 1 | 3.73e−9 | 3.73e−9 |
+| 256 | 3.73e−9 | 1.86e−6 |
+| 512 | 7.45e−9 | 6.88e−3 |
+
+At 512 the largest folded parameter gap was 0.120266 and the minibatch
+loss gap was 0.001446 nats/token. This establishes early FP32 sensitivity,
+without isolating the source of every rounding difference or explaining
+the full 48k endpoint gap. Block bootstrap intervals condition on trained
+weights; they do not cover training variance. No validation or saved model.
