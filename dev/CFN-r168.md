@@ -862,3 +862,23 @@ minus R104 +0.165465, 0/45. Excess over R131 8.185%. First 512 FP64
 max TV 3.023e−6, zero flips. R87 unrestricted 0/2048, choice 507/2048,
 both strict 0/512. Stop at seed 107. This joint change cannot isolate
 the effect of coupling from that of the optimizer coordinates.
+
+### R209: remaining gap after releasing the FFNs
+
+Two seeds (107, 202), three fresh runs per seed. Compare R204 (122,144),
+U (509,216), and the R104 architecture (539,344). U starts from exact
+copies of R204's expanded gate, value and down maps, then updates each
+entry independently. All other compact projections keep their original
+parameterization. Both use R204's schedule. The R104 arm uses its own
+schedule with the new seed. No pretrained weights enter this experiment.
+
+Use the first 47,488 batches for updates and freeze for the next 512
+training batches. Export no weights. Require positive R204 minus R104
+in both seeds before interpreting the primary U minus R104 comparison.
+Resample 64 contiguous eight-batch blocks in pairs 20,000 times. Use
+97.5% intervals for each of two seeds (Bonferroni). Both lower bounds
+above zero indicate a remaining gap; both upper bounds at or below zero
+demonstrate parity or better under this recipe. Otherwise inconclusive.
+This measures the combined effect of releasing constraints and changing
+Adam coordinates. It cannot bound all possible compressed FFNs or
+qualify as a validation result.

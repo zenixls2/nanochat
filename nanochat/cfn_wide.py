@@ -5,8 +5,8 @@ from .cfn import norm, ffn, switch, reference, _observed
 from .srn_backprop import adam_update
 
 
-def initial():
-    gen=np.random.default_rng(104)
+def initial(seed=104):
+    gen=np.random.default_rng(seed)
     def w(i,j,s=1.):
         return mx.array(gen.normal(0,s/i**.5,(i,j)).astype("f"))
     p=dict(E=w(1024,96,3.2),out=mx.zeros((96,96)),other=mx.zeros((96,96)),

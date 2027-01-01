@@ -74,14 +74,19 @@ def check(mode):
         print("PASS arm",arm,"parameters",n,"initial equivalence, causality, all gradients",flush=True)
 
 
-def run(mode,arm,cache,sizes,factory=setup):
-    p,f=factory(mode,arm,cf.initial(mode))
+def run(mode,arm,cache,sizes,factory=setup,*,wide_seed=None):
+    if wide_seed is None:
+        p,f=factory(mode,arm,cf.initial(mode))
+    else:
+        from nanochat.cfn_wide import initial
+        assert arm=="R104" and wide_seed in (107,202)
+        p,f=initial(wide_seed),lambda w:w
     m={k:mx.zeros_like(a) for k,a in p.items()}
     v=m.copy()
     @mx.compile
     def step(w,m,v,x,y,lr,c1,c2):
         l,g=mx.value_and_grad(lambda q:loss(f(q),x,y))(w)
-        return l,*adam_update(w,m,v,g,rate(lr,True),c1,c2)
+        return l,*adam_update(w,m,v,g,rate(lr,True) if wide_seed is None else .28*lr,c1,c2)
     gen=torch.Generator().manual_seed(107)
     start=time.monotonic()
     pending=None
