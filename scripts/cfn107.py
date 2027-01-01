@@ -356,6 +356,12 @@ def oracle(params,x,multi=False,features=None,inputs=None):
         if condition=="pair":
             c=np.stack([np.roll(c[:,:,g],-g,axis=-1) for g in range(8)],axis=2)
         hidden=a*sig(a)*c
+        if hasattr(condition,"cascade"):
+            first=hidden.copy()
+            first[...,1::2]=0
+            mid=before+condition.cascade*mul(first,"down"+s).reshape(b,t,d)
+            ag,cv=np.split(mul(mid,"glu"+s,i),2,-1)
+            hidden[...,1::2]=(ag*sig(ag)*cv)[...,1::2]
         if i==0 and getattr(condition,"quartic",False):
             hidden+=a**2*c**2/16
         if i==0 and hasattr(condition,"amplitude"):
@@ -638,6 +644,18 @@ def check(multi=False,cool=False,adamw=False):
             np.testing.assert_allclose(np.asarray(grad).reshape(384,12),j.T@u,atol=1e-6)
             compare(z["down0"],expand(p,multi,dense=True)["down0"],1e-7,0)
             print("PASS R181 octonion Gram, Metal forward and adjoint",flush=True)
+        if hasattr(multi,"cascade"):
+            from nanochat.cfn_wide import feed
+            vec=mx.random.normal((2,8,96))
+            ordinary={k:v for k,v in z.items() if k!="cascade"}
+            def f(t,scale):
+                return feed(dict(z,cascade=mx.array(scale)),t,"0",t)
+            base=feed(ordinary,vec,"0",vec)
+            compare(f(vec,0.),base,3e-6,1e-4)
+            compare(mx.grad(lambda t:f(t,0.).sum())(vec),
+                    mx.grad(lambda t:feed(ordinary,t,"0",t).sum())(vec),4e-6,1e-4)
+            assert mx.max(mx.abs(f(vec,.25)-base)).item()>1e-5
+            print("PASS split FFN zero-coupling function, input gradient and intervention",multi.cascade,flush=True)
         if getattr(multi,"quartic",False):
             from nanochat.cfn_wide import fourth
             u=np.cos(np.arange(8)*np.pi/4).astype("f")
@@ -1023,6 +1041,10 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name in ("r200","r201"):
+        mode=partition(data,"r161")
+        mode.cascade=.25 if name=="r200" else 0.
+        return mode
     if name=="r198":
         mode=partition(data,"r197")
         rng=np.random.default_rng(198)
@@ -1174,7 +1196,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175","r176","r177","r180","r181","r188","r191","r194","r196","r197","r198") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175","r176","r177","r180","r181","r188","r191","r194","r196","r197","r198","r200","r201") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):

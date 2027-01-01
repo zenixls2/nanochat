@@ -660,3 +660,23 @@ loss gap was 0.001446 nats/token. This establishes early FP32 sensitivity,
 without isolating the source of every rounding difference or explaining
 the full 48k endpoint gap. Block bootstrap intervals condition on trained
 weights; they do not cover training variance. No validation or saved model.
+
+### R200–201: two-stage FFN screen
+
+In each R161 layer, split the 384 hidden units by parity within each
+group. Denote the even and odd partial writes by A and B. With x the
+normalized FFN input, compute A(x) + B(x + λ A(x)). At λ=0 the two
+partial outputs sum to the original FFN in exact arithmetic. The first
+derivative in λ at zero is J_B(x) A(x), a new interaction across halves
+with no extra weights. There are still 13,824 learned coefficients per
+FFN and 122,144 total. The two partial projections use the same total
+matrix multiply count in scalar MACs, with a serial dependency at λ≠0.
+
+Use constant λ=0.25 for R200 and zero for R201, omitting the suggested
+ramp so that training and inference use the same function. Retain the
+original seed 107, 48,000 updates and fixed endpoint. Require a lower
+reloaded BPB than both R201 and R161 to advance to seed replication.
+Single-seed results cannot establish a robust improvement. Independent
+FP64 checks use full projections with complementary hidden masks. Before
+training compare λ=0 outputs and input gradients against the unsplit FFN
+and verify that coupling changes the output.

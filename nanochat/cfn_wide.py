@@ -109,6 +109,13 @@ def rotated_gate(a,wide):
 
 
 def feed(p,h,s,u):
+    if "cascade" in p:
+        x=norm(h)
+        def half(t,j):
+            a,b=mx.split(t@p["glu"+s][:,j::2],2,-1)
+            return (a*mx.sigmoid(a)*b)@p["down"+s][j::2]
+        first=half(x,0)
+        return first+half(x+p["cascade"]*first,1)
     if "rotated_gate" in p or "roundtrip" in p:
         a,b=mx.split(norm(h)@p["glu"+s],2,-1)
         return (rotated_gate(a,"rotated_gate" in p)*b)@p["down"+s]
