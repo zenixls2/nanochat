@@ -563,3 +563,13 @@ excluding DC. Test isometry, rank, decoder isolation and an independent
 FP64 cosine sum. Retain only if the 48,000-step reload's paired BPB
 interval against R140 lies below zero. Report both partitions' loss
 contributions with the full byte denominator. This tests the net trade.
+
+R152 trained in 612.66 s (422.0 MiB sampled worker RSS). Final SHA-256
+`99edad033ddedf8acf0f7437a67a8b452f2a674d2ba72f629e8241089f705f0c`.
+Separate guarded reload: 2.079312084 BPB, +.000842 vs R140
+[-.003871,+.005451], 20/45 blocks improved. Head +.002336
+[-.001655,+.006264], tail −.001494 [−.003587,+.000572]. Reject this
+allocation; these contrasts do not isolate either change. Relative excess
+vs R131 8.837%; +.177908 BPB vs R104. FP64 max TV 2.667e-6 with no
+argmax changes on the first 512 positions; R87 0 unrestricted, 495/2048
+four-choice, no strict groups. Both guard runs passed (`r152{,audit}.log`).
