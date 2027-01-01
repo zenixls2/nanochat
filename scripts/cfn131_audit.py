@@ -27,6 +27,7 @@ def main(data,*extras):
         aliases={"r135":"r133","r149":"r140","r159":"r140","r185":"r161","r186":"r161","r190":"r161","r191":"r191","r194":"r194"}
         aliases.update(r196="r196",r197="r197",r198="r198",r200="r200",r201="r201")
         aliases.update({k:k for k in cfn.REPLICAS})
+        aliases["r203"]="r203"
         if name in aliases or name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175","r176","r177","r180","r181","r188"):
             mask=cfn.partition(data,aliases.get(name,name))
             assert mask==(data/name/"head.bits").read_bytes()
@@ -107,6 +108,13 @@ def main(data,*extras):
         bits[name]=evaluate(name,lambda a:wide.predict(z,a),val,fixture)
         assert abs(bits[name].sum()/lengths.sum()-wide.score(z,val,3,16)[0])<2e-6
         arm=cfn.REPLICAS.get(name,name)
+        if name=="r203":
+            assert mode.inner==mode.cascade==.25
+            reset=dict(z,inner=mx.array(0.))
+            two={k:v for k,v in z.items() if k!="inner"}
+            tv=.5*mx.abs(wide.predict(reset,x)-wide.predict(two,x)).sum(-1).max().item()
+            assert tv<1e-4,tv
+            print(name,"inner zero vs two stages max TV",tv)
         if name in cfn.REPLICAS:
             assert mode.init_seed==202 and ("cascade" in z)==(arm!="r161")
         if arm in ("r200","r201"):

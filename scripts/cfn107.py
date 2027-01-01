@@ -357,6 +357,12 @@ def oracle(params,x,multi=False,features=None,inputs=None):
             c=np.stack([np.roll(c[:,:,g],-g,axis=-1) for g in range(8)],axis=2)
         hidden=a*sig(a)*c
         if hasattr(condition,"cascade"):
+            if hasattr(condition,"inner"):
+                part=np.zeros_like(hidden)
+                part[...,::4]=hidden[...,::4]
+                stage=before+condition.inner*mul(part,"down"+s).reshape(b,t,d)
+                gate,value=np.split(mul(stage,"glu"+s,i),2,-1)
+                hidden[...,2::4]=(gate*sig(gate)*value)[...,2::4]
             first=hidden.copy()
             first[...,1::2]=0
             mid=before+condition.cascade*mul(first,"down"+s).reshape(b,t,d)
@@ -647,9 +653,18 @@ def check(multi=False,cool=False,adamw=False):
         if hasattr(multi,"cascade"):
             from nanochat.cfn_wide import feed
             vec=mx.random.normal((2,8,96))
-            ordinary={k:v for k,v in z.items() if k!="cascade"}
+            ordinary={k:v for k,v in z.items() if k not in ("cascade","inner")}
             def f(t,scale):
-                return feed(dict(z,cascade=mx.array(scale)),t,"0",t)
+                return feed(dict(ordinary,cascade=mx.array(scale)),t,"0",t)
+            if hasattr(multi,"inner"):
+                assert z["inner"].item()==multi.inner==.25
+                def reset(t):
+                    return feed(dict(z,inner=mx.array(0.)),t,"0",t)
+                compare(reset(vec),f(vec,.25),4e-6,1e-4)
+                compare(mx.grad(lambda t:reset(t).sum())(vec),
+                        mx.grad(lambda t:f(t,.25).sum())(vec),6e-6,1e-4)
+                assert mx.max(mx.abs(feed(z,vec,"0",vec)-reset(vec))).item()>1e-6
+                print("PASS inner zero recovers R200 output and input gradient; active intervention",flush=True)
             base=feed(ordinary,vec,"0",vec)
             compare(f(vec,0.),base,3e-6,1e-4)
             compare(mx.grad(lambda t:f(t,0.).sum())(vec),
@@ -1057,6 +1072,10 @@ def partition(data,name):
         print("PASS matched R202 initialization",name,REPLICAS[name],mode.init_seed,flush=True)
         return mode
     from scripts.srn_r93_control import digest
+    if name=="r203":
+        mode=partition(data,"r200")
+        mode.inner=.25
+        return mode
     if name in ("r200","r201"):
         mode=partition(data,"r161")
         mode.cascade=.25 if name=="r200" else 0.
@@ -1212,7 +1231,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in REPLICAS or out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175","r176","r177","r180","r181","r188","r191","r194","r196","r197","r198","r200","r201") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in REPLICAS or out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175","r176","r177","r180","r181","r188","r191","r194","r196","r197","r198","r200","r201","r203") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):

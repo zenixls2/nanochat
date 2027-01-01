@@ -193,6 +193,7 @@ def expand(p,multi=False,*,dense=False):
     down_base=getattr(multi,"down_base",None)
     haar=getattr(multi,"haar",None)
     cascade=getattr(multi,"cascade",None)
+    inner=getattr(multi,"inner",None)
     independent=getattr(multi,"independent",False)
     pair191=getattr(multi,"pair191",False)
     mix194=getattr(multi,"mix194",False)
@@ -475,6 +476,8 @@ def expand(p,multi=False,*,dense=False):
         z[amplitude]=mx.array(0.19634954084936207)
     if cascade is not None:
         z["cascade"]=mx.array(cascade)
+        if inner is not None:
+            z["inner"]=mx.array(inner)
     if quartic:
         z["quartic"]=mx.array(1/16)
     if oct_down:

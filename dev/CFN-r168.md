@@ -719,3 +719,17 @@ raised a to 2.648784141 (+0.577769). First 512 positions: maximum TV
 against FP64 under 2.82e−6 for each, no changed winners. All three had
 zero unrestricted R87 hits. a lost 45/45 to R104 (+0.169611) and had
 8.402% excess BPB over R131. Retain as an experimental branch.
+
+### R203: three-stage coupling
+
+Split the even path into C and D at indices 0 and 2 modulo 4. Compute
+`u=C(x); v=D(x+μu); y=u+v+B(x+λ(u+v))` with μ=λ=1/4. The mixed derivative
+at zero coupling is `J_B(x) J_D(x) C(x)`. Each unit still runs once.
+Seed 107 must beat both R200 and R161 on reload to justify replication.
+The adjacent-only parallel alternative discards all but one source per
+odd unit and needs separate evidence that those pairings are useful.
+
+First preflight stopped before training (TV 0.002005): conversion to
+the Walsh layout dropped μ. Capture both coefficients before conversion.
+The fresh run passed the unchanged FP64 threshold, explicit coefficient
+check, μ=0 recovery of R200 outputs and input gradients, and intervention.
