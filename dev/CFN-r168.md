@@ -126,3 +126,28 @@ absolute cross-group projection entry fell from 1/8 to 1/64, but the
 aggregate conflict ratio was 1.030597 [0.972799,1.084086]. Only the
 fourth layer's point estimate decreased. Skip full training. This does
 not estimate the BPB of a retrained model.
+
+## R173–174: exchange of trainable directions
+
+Compare six ordered exchanges between gate, value and down to no exchange
+on each layer. Take every eighth compact coefficient in C order in each
+branch. Freeze 576 donor coefficients at their seeded values. Redirect
+the corresponding trainable deviations to the recipient Walsh directions
+with the second half of output groups negated. The original directions
+and additions are orthogonal. Retained seed values cost 9 KiB total.
+Each layer retains 384 hidden units and 13,824 trainable FP32 coefficients.
+
+R173 uses the R169 pairs of gradients a,b at frozen R161. For a removed
+unit direction u and an added q, the change in projected inner product is
+`(a.q)(b.q) - (a.u)(b.u)`. Check this against explicit FP64 projectors
+and the MLX expansion adjoint. Select on pairs 1–10, require a positive
+mean total change on pairs 11–20. All batches come from the training
+shard previously seen by R161. This diagnostic estimates local gradient
+transfer, with no validation scores or updates.
+
+Guarded R173 passed. Chosen in layer order: value to down, value to down,
+down to gate, value to down. Confirmation means (×1e-6): 6.059, −0.463,
+−0.428, 7.644; total 12.811, positive on 8/10 pairs. Keep even the two
+negative middle layers to avoid reselecting on confirmation. R174 uses
+this fixed assignment from seed 107 for 48,000 steps; require the paired
+95% upper bound on final BPB minus R161 to be negative for adoption.

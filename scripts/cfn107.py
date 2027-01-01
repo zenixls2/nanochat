@@ -60,6 +60,17 @@ def oracle(params,x,multi=False,features=None):
     if multi in ("oct","xor8"):
         matrices=basis(multi)
     p={k:np.asarray(v,dtype=np.float64) for k,v in params.items()}
+    exchange={}
+    if hasattr(condition,"donors"):
+        for s in "0123":
+            donor,recipient=("down"+s,"glu"+s) if s=="2" else ("glu"+s,"down"+s)
+            src=p[donor] if s=="2" else p[donor][:,:,48:]
+            delta=np.zeros_like(p[recipient])
+            dst=delta[:,:,:48] if s=="2" else delta
+            origin=np.asarray(condition.donors[s]).ravel()
+            dst.flat[::8]=src.flat[::8]-origin
+            src.flat[::8]=origin
+            exchange[recipient]=delta
     sparse=sparse_reference(p) if isinstance(condition,SparseFFN) else {}
     def soft(a):
         e=np.exp(a-a.max(-1,keepdims=True))
@@ -93,6 +104,10 @@ def oracle(params,x,multi=False,features=None):
                 return np.stack([sum((blocks[:,:,r]@p[k][(c-r)%4])*h[r,c]
                                      for r in range(4)) for c in range(4)],2)/2
             groups=a.reshape(*a.shape[:2],8,-1)
+            if k in exchange:
+                return np.stack([sum(h[r,c]*(groups[:,:,r]@
+                    (p[k][(c-r)%8]+(1 if c<4 else -1)*exchange[k][(c-r)%8]))
+                    for r in range(8)) for c in range(8)],2)/np.sqrt(8)
             if hasattr(condition,"origins") and k.startswith("down"):
                 start=np.asarray(condition.origins[k],dtype=float)
                 std=.28/np.sqrt(48)
@@ -484,6 +499,24 @@ def check(multi=False,cool=False,adamw=False):
             assert np.all(diff[...,mask]==0) and diff[...,~mask].max()>1e-6
             assert diff.min()>-1e-6
             print("PASS R142 tail-only logit intervention",flush=True)
+        if hasattr(multi,"donors"):
+            baseline=expand(p,ByteEnds(multi,multi.ends))
+            for k in baseline:
+                compare(z[k],baseline[k],1e-7,0)
+            for s in "0123":
+                key=("down" if s=="2" else "glu")+s
+                v=np.array(p[key]).copy()
+                src=v if s=="2" else v[:,:,48:]
+                src.flat[::8]+=.03125
+                p[key]=mx.array(v)
+            z=expand(p,multi)
+            for s in "0123":
+                for k in ("down","glu"):
+                    d=z[k+s]-baseline[k+s]
+                    expected=0 if (k=="down")==(s=="2") else 576*.03125**2
+                    assert abs(mx.sum(d*d).item()-expected)<1e-5
+            precision(p,x,multi)
+            print("PASS R174 initial replay, donor freeze, transfer norm and FP64 signs",flush=True)
         if hasattr(multi,"origins"):
             plain=ByteEnds(multi,multi.ends)
             original=expand(p,plain)
@@ -805,6 +838,11 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name=="r174":
+        mode=partition(data,"r161")
+        p=initial(mode)
+        mode.donors={s:mx.array(np.asarray(p["down"+s] if s=="2" else p["glu"+s][:,:,48:]).ravel()[::8,None].copy()) for s in "0123"}
+        return mode
     if name=="r171":
         mode=partition(data,"r161")
         mode.origins={k:v for k,v in initial(mode).items() if k.startswith("down")}
@@ -911,7 +949,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):

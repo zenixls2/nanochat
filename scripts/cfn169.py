@@ -19,7 +19,7 @@ def inner(a,b):
     return mx.stack([(x*y).sum() for x,y in zip(pieces(a),pieces(b))])
 
 
-def main(data):
+def main(data,exchange=False):
     torch.set_num_threads(2)
     mx.set_cache_limit(48<<20)
     mode=cf.partition(data,"r161")
@@ -66,10 +66,20 @@ def main(data):
                         compare(direct[k],back[k],8e-6,3e-3)
                 g={k:g[k]+d[k]/len(ids) for k in keys}
                 mx.eval(g)
-            arms.append(project(g))
+            if exchange:
+                arms.append(g)
+            else:
+                arms.append(project(g))
+        if exchange:
+            from scripts.cfn173 import gains
+            stats.append(gains(p,mode,*arms))
+            continue
         stats.append([[np.asarray(inner(a,b)),np.asarray((inner(a,a)+inner(b,b))/2)]
                       for a,b in zip(*arms)])
     stats=np.asarray(stats,dtype=float)
+    if exchange:
+        from scripts.cfn173 import select
+        return select(stats)
     assert np.isfinite(stats).all() and stats.shape==(20,2,2,12)
     print("PASS frozen training only, shifted, adjoint and orthogonal split")
     for j in range(12):
@@ -80,4 +90,5 @@ def main(data):
 
 
 if __name__=="__main__":
-    main(Path(sys.argv[1]))
+    assert sys.argv[2:] in ([],["exchange"])
+    main(Path(sys.argv[1]),sys.argv[2:]==["exchange"])

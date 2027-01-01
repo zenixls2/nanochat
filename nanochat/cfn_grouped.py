@@ -182,6 +182,7 @@ class ValueWalsh(bytes):
 
 
 def expand(p,multi=False,*,dense=False):
+    donors=getattr(multi,"donors",None)
     origins=getattr(multi,"origins",None)
     shifts=getattr(multi,"shifts",None)
     pairs166=getattr(multi,"pairs166",None)
@@ -331,7 +332,22 @@ def expand(p,multi=False,*,dense=False):
         elif "up"+s in p:
             z["up"+s],z["down"+s]=p["up"+s],p["down"+s]
         else:
-            up=diag(p["glu"+s]).reshape(96,p["glu"+s].shape[0],2,-1)
+            upcoef,backcoef=p["glu"+s],p["down"+s]
+            if donors is not None:
+                gate,value=mx.split(upcoef,2,-1)
+                donor=backcoef if s=="2" else value
+                diff=donor.reshape(576,8)[:,:1]-donors[s]
+                moved=mx.pad(diff,[(0,0),(0,7)])
+                fixed=mx.concatenate([donors[s],donor.reshape(576,8)[:,1:]],1).reshape(donor.shape)
+                if s=="2":
+                    backcoef=fixed
+                else:
+                    upcoef=mx.concatenate([gate,fixed],-1)
+            up=diag(upcoef).reshape(96,p["glu"+s].shape[0],2,-1)
+            if donors is not None and s=="2":
+                delta=diag(moved.reshape(8,12,48)).reshape(96,8,48)
+                sign=mx.array([1.]*4+[-1.]*4)[None,:,None]
+                up=mx.stack([up[:,:,0]+delta*sign,up[:,:,1]],2)
             if interleave:
                 up=weave(up)
             if twist:
@@ -340,7 +356,10 @@ def expand(p,multi=False,*,dense=False):
                 up=up*mx.array(np.stack([np.ones_like(signs),signs],2))[...,None]
             up=up.swapaxes(1,2).reshape(96,-1)
             z["glu"+s]=shuffle(rotate@up if multi is True else up,i)
-            z["down"+s]=mx.array(frames()[i].astype("f")) if frame else diag(p["down"+s])
+            z["down"+s]=mx.array(frames()[i].astype("f")) if frame else diag(backcoef)
+            if donors is not None and s!="2":
+                delta=diag(moved.reshape(8,48,12))
+                z["down"+s]=z["down"+s]+mx.concatenate([delta[:,:48],-delta[:,48:]],1)
             if "second"+s in p:
                 z["down"+s]=mx.concatenate([z["down"+s][:,:48],diag(p["second"+s])[:,48:]],1)
             if origins is not None:
