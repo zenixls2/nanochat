@@ -717,3 +717,20 @@ SHA-256 `9b681365ba8383ca818b634c736de77527a067285bd1aded9a934810be33b78a`.
 R104 +0.180989 [0.172747,0.189584], 0/45. First 512 positions FP64
 max TV 5.360e−6, zero flips. R87 unrestricted 0/2048, choice 510,
 both strict 0. Reject this optimizer change. Single seed, reused validation.
+
+## R160–161: input byte endpoints
+
+For each ordinary token add one quarter of the difference between the
+embeddings of its first and last bytes to its input embedding. Leave the
+decoder and special tokens unchanged. R160 uses the same pinned BPE1024
+as R140; 745 rows change. R161 permutes the 256 single-byte references
+with seed 161, preserving collisions. Reconstruct the two index vectors
+from the tokenizer when loading. The expanded input and decoder tables
+occupy separate buffers, with no extra trainable parameters.
+
+For the added linear map N, single-byte rows have zero correction and
+only those rows are read, hence N²=0. The inverse of I+N is I−N.
+This preserves the rank of the input table but changes the relationship
+to the decoder. Use the R140 schedule, seed 107 and final 48k endpoint.
+Require negative one-sided 97.5% paired upper bounds vs R161 and R140,
+plus a lower BPB than R104 for the overall goal.

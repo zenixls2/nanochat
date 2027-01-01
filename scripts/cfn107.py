@@ -50,7 +50,7 @@ def basis(mode):
 
 
 from nanochat.cfn_grouped import FreeDown,conjugate,Rotated,turn_groups
-from nanochat.cfn_grouped import PastProduct,PastMean
+from nanochat.cfn_grouped import PastProduct,PastMean,ByteEnds
 
 
 def oracle(params,x,multi=False,features=None):
@@ -161,6 +161,9 @@ def oracle(params,x,multi=False,features=None):
         e[1::2,32:64]*=-1
         e[np.arange(len(e))&2!=0,64:]*=-1
     h=e[x]
+    if isinstance(condition,ByteEnds):
+        first,last=condition.ends
+        h=h+(e[first[x]]-e[last[x]])/4
     b,t,d=h.shape
     for i,s in enumerate("0123"):
         u=norm(h)
@@ -389,6 +392,18 @@ def check(multi=False,cool=False,adamw=False):
             assert mx.abs(whole-feed(other,h,"0",u)).max().item()>1e-5
             print("PASS pair FFN rolling six-input replay and placement",flush=True)
         table=np.asarray(z["E"])
+        if isinstance(multi,ByteEnds):
+            first,last=multi.ends
+            source=np.asarray(z["decoder"])
+            plain=expand(p,SelectiveDecay(multi))
+            np.testing.assert_array_equal(source,np.asarray(plain["E"]))
+            np.testing.assert_array_equal(table[first],source[first])
+            np.testing.assert_array_equal(table[last],source[last])
+            np.testing.assert_allclose(table-.25*(table[first]-table[last]),source,atol=1e-7)
+            assert np.linalg.matrix_rank(table)==96 and np.max(abs(table-source))>.01
+            assert mx.max(mx.abs(predict(plain,x)-predict(z,x))).item()>1e-7
+            table=source
+            print("PASS byte ends inverse, unchanged decoder and active input",flush=True)
         np.testing.assert_array_equal(table[mask],np.asarray(p["head"]))
         assert np.linalg.matrix_rank(table)==96
         if isinstance(multi,CounterRotation):
@@ -644,6 +659,25 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name in ("r160","r161"):
+        import json
+        from scripts.srn_bpe import restore
+        path=data/"r95full/bpe.json"
+        assert digest(path)=="00e572305f4db24ffbda6362563829b522dc7db7d40b54eba7dab8d2aabc71c0"
+        ranks=list(map(bytes.fromhex,json.loads(path.read_text())))
+        tok=restore(path)
+        assert len(ranks)==1015 and all(r and tok.decode_single_token_bytes(i)==r for i,r in enumerate(ranks))
+        singles=np.array([ranks.index(bytes([b])) for b in range(256)],dtype="i")
+        assert len(set(singles))==256
+        if name=="r161":
+            singles=np.random.default_rng(161).permutation(singles)
+        ends=np.zeros((2,1024),dtype="i")+singles[0]
+        for i,r in enumerate(ranks):
+            ends[:,i]=singles[r[0]],singles[r[-1]]
+        assert all((ends[0,i]!=ends[1,i])==(r[0]!=r[-1]) for i,r in enumerate(ranks))
+        assert np.all(ends[0,1015:]==ends[1,1015:])
+        print(name,"BPE rows changed",np.count_nonzero(ends[0]!=ends[1]),flush=True)
+        return ByteEnds(partition(data,"r133"),ends)
     if name in ("r157","r158"):
         return (PastProduct if name=="r157" else PastMean)(partition(data,"r133"))
     if name=="r156":
@@ -699,7 +733,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):

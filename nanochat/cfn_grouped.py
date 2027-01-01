@@ -72,6 +72,14 @@ class SelectiveDecay(bytes):
     """R133 with write-dependent field retention."""
 
 
+class ByteEnds(SelectiveDecay):
+    """The tokenizer and experiment ID determine the two fixed gathers."""
+    def __new__(cls,mask,ends):
+        obj=super().__new__(cls,mask)
+        obj.ends=ends
+        return obj
+
+
 class PastProduct(SelectiveDecay):
     """Two-lag interaction before the down projection."""
 
@@ -168,6 +176,7 @@ class ValueWalsh(bytes):
 
 
 def expand(p,multi=False,*,dense=False):
+    ends=multi.ends if isinstance(multi,ByteEnds) else None
     past="past_product" if isinstance(multi,PastProduct) else "past_mean" if isinstance(multi,PastMean) else None
     counter_rotate=isinstance(multi,CounterRotation)
     head_delta=isinstance(multi,HeadDelta)
@@ -331,6 +340,10 @@ def expand(p,multi=False,*,dense=False):
             z["clock"+s]=p["clock"+s].reshape(4,4) if multi in (True,"heads") else p["clock"+s]
     if frame:
         z["decoder"]=decoder(embedding,p["emit"],frame)
+    if ends is not None:
+        first,last=ends
+        z["decoder"]=embedding
+        z["E"]=embedding+.25*(embedding[mx.array(first)]-embedding[mx.array(last)])
     if counter_rotate:
         sign=mx.array((2*mask.astype("f")-1)[:,None])
         a,b=embedding[:,::2],embedding[:,1::2]
