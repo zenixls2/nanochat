@@ -215,3 +215,47 @@ checkpoint against both controls on the same 45 blocks using 10,000
 paired resamples. Require both two-sided 97.5% intervals below zero
 for adoption (Bonferroni within this experiment only). This comparison
 does not account for seed variability or repeated development-set use.
+
+Reloaded R176 2.075785709 (631.64 s, 428.4 MiB) and R177 2.070250401
+(625.29 s, 420.7 MiB). R176 minus R177: +.005535 [.001315,.009645];
+minus R161: +.006778 [.002017,.011661]. Reject adaptive gains. R177
+minus R161: +.001243, ordinary 95% [−.003220,.005635]. Both had zero
+unrestricted R87 hits and zero FP64 argmax changes on 512 positions.
+
+## R178: local regression, first FFN down projection
+
+Freeze R161 and R175. Reconstruct the original training stream, verifying
+every sampled prefix byte against the cache. Hash stripped documents into
+A/B, retain one aligned 64-token window per unique document. Both sets
+were seen during original training. Predict negative whole-window summed
+NLL gradients at the first FFN output from its post-routing activations.
+Normalize by A target RMS norm. T uses 256 full-batch Adam steps from
+zero with the original warmup; C solves the Walsh ridge problem; U solves
+the unrestricted ridge problem. All are offline FP64 fits to FP32 features
+and gradients. No fitted weights are deployed.
+
+For output group c, concatenate signed inputs H[(c−d) mod 8] / sqrt(8)
+in coefficient order d, with sign (−1)^popcount(((c−d) mod 8) & c).
+Sum the eight design Gram matrices and cross-products per token. Walsh
+expansion preserves Frobenius norm, so a single 384-order Cholesky solve
+with 12 right sides suffices for C. Use 1% of mean Gram eigenvalue as
+ridge; check both quadratic excess identities and the model gradient.
+
+Unpenalized B squared-error differences divided by B target energy:
+
+| A documents | checkpoint | T−C | C−U |
+|---:|---|---:|---:|
+|512|R161|.00092339|−.01090635|
+|512|R175|.00053119|−.00857213|
+|4096|R161|.00085790|−.00061865|
+|4096|R175|.00025866|−.00040136|
+
+Same 512 B documents, 10,000 paired resamples. R175−R161 C−U interval
+changed from [.001605,.003052] to [−.000060,.000499] in the exploratory
+larger fit. T−C decreased in both comparisons. No robust attribution of
+the BPB regression. Intervals condition on A and the trained checkpoints.
+The first streaming replay failed: 2048-row FP64 reductions changed R175
+T−C by 1.76e−5. Restoring the original 32768-row reduction and scaling
+order passed both original replay checks without widening tolerance.
+The Adam proxy is numerically sensitive. Logs: r177audit.log, r178.log,
+r178large.retry.log under H22/r22.

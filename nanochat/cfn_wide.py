@@ -135,7 +135,7 @@ def feed(p,h,s,u):
     return ffn(p,h,s)
 
 
-def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None):
+def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None,local_delta=None):
     h=p["E"][x.T]
     if embedding_delta is not None:
         h=h+embedding_delta
@@ -145,6 +145,8 @@ def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None):
     for i in range(5):
         h=h+w[:,i:i+len(x)]*p["near"][i]
     h=h+feed(p,h,"0",n)
+    if local_delta is not None:
+        h=h+local_delta
     local=norm(h)
     for s in "123":
         u=norm(h)
@@ -188,8 +190,8 @@ def predict(p,x,mode="phase",*,embedding_delta=None):
     return (1-r[...,None])*pr[:,:,0]+r[...,None]*pr[:,:,1]
 
 
-def loss(p,x,y):
-    ab,z=heads(p,x)
+def loss(p,x,y,*,local_delta=None):
+    ab,z=heads(p,x,local_delta=local_delta)
     ll=_observed(z,y.T)[0]
     r=switch(mx.concatenate([ab,ll],-1))[0]
     return -mx.logaddexp(mx.log(1-r)+ll[...,0],mx.log(r)+ll[...,1]).mean()
