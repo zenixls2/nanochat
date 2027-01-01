@@ -459,3 +459,23 @@ directions and checks the adjoint, FP64 reconstruction and causal scan.
 Accept only if the final reload reaches ≤2.043057 BPB and the paired
 95% upper bound against R140 is negative. A separate optimizer proposal
 to rescale Adam by gradient agreement is excluded from this contrast.
+
+R148 missed both gates. Training took 608.01 s (419.1 MiB sampled
+worker RSS). Fresh guarded reload scored 2.082239491, +0.003769
+[−0.001220,+0.009460] vs R140, 24/45 blocks improved. First 512
+positions: FP64 max TV 3.073e−6, zero argmax changes. R87 full
+vocabulary 0/2048, four-choice 498/2048, both strict 0/512.
+
+## R149: FFN gradient agreement
+
+Restart seed 107 with the R140 architecture and unchanged 48,000-step
+schedule. For each FFN coefficient, use the eight signed contributions
+gᵢ to compute c=|Σgᵢ|/Σ|gᵢ| (zero at zero). Preserve Adam moments
+of the summed gradient. Multiply its direction by (1+c)/2 elementwise
+and restore the original Frobenius norm separately for each glu and
+down tensor. A signed replication map W has one nonzero per row, so
+the Jacobian of |Wθ| at θ=1 equals |W|. Use its transpose on absolute
+dense gradients and check both pulls against explicitly indexed NumPy
+blocks. The guarded preflight also checks moments, directions and
+norms. Retain only if the final paired BPB interval vs R140 lies
+entirely below zero. The checkpoint uses unmodified R140 inference.
