@@ -700,3 +700,22 @@ frequency partition, data order, schedule and fixed 48k endpoint.
 Require identical initial parameter arrays across the three modes.
 Stop promotion if either control matches or beats the coupled model.
 Passing this second screen still requires additional seeds for adoption.
+
+All three guarded runs and the fresh frozen audit passed. Each SHA matched
+the final replay. Times exclude validation and restarts.
+
+| seed 202 | BPB on reload | training s | sampled RSS MiB |
+|---|---:|---:|---:|
+| a, coupled | 2.071014922 | 707.33 | 430.5 |
+| b, split zero | 2.077196182 | 706.73 | 424.0 |
+| c, unsplit | 2.076194137 | 603.78 | 425.1 |
+
+a−b −0.006181 [−0.010606,−0.001437], 31/45 blocks improved;
+a−c −0.005179 [−0.010284,+0.000141], 27/45. The coupled FFN passes
+both point comparisons for both seeds. Intervals resample validation
+blocks conditional on a checkpoint; they omit initialization uncertainty.
+Training a took 17.2% longer than c. Removing coupling after training
+raised a to 2.648784141 (+0.577769). First 512 positions: maximum TV
+against FP64 under 2.82e−6 for each, no changed winners. All three had
+zero unrestricted R87 hits. a lost 45/45 to R104 (+0.169611) and had
+8.402% excess BPB over R131. Retain as an experimental branch.

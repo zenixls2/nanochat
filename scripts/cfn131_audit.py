@@ -106,8 +106,11 @@ def main(data,*extras):
             print(name,"tail decoder rank",np.linalg.matrix_rank(np.asarray(z["decoder"])[tail]))
         bits[name]=evaluate(name,lambda a:wide.predict(z,a),val,fixture)
         assert abs(bits[name].sum()/lengths.sum()-wide.score(z,val,3,16)[0])<2e-6
-        if name in ("r200","r201"):
-            assert mode.cascade==(.25 if name=="r200" else 0.)
+        arm=cfn.REPLICAS.get(name,name)
+        if name in cfn.REPLICAS:
+            assert mode.init_seed==202 and ("cascade" in z)==(arm!="r161")
+        if arm in ("r200","r201"):
+            assert mode.cascade==(.25 if arm=="r200" else 0.)
             plain={k:v for k,v in z.items() if k!="cascade"}
             zero=dict(z,cascade=mx.array(0.))
             # Check the complete distribution at zero against the unsplit FFN.
@@ -116,10 +119,10 @@ def main(data,*extras):
             tv=.5*mx.abs(u-v).sum(-1).max().item()
             assert tv<1e-4,tv
             print(name,"zero vs unsplit max TV",tv)
-            if name=="r200":
-                control=evaluate("R200 zero coupling",lambda a:wide.predict(zero,a),val,fixture)
+            if arm=="r200":
+                control=evaluate(name+" zero coupling",lambda a:wide.predict(zero,a),val,fixture)
                 assert abs(control.sum()/lengths.sum()-wide.score(zero,val,3,16)[0])<2e-6
-                print("R200 zero minus trained coupling")
+                print(name,"zero minus trained coupling")
                 report(control-bits[name],lengths)
         if name in ("r157","r158"):
             plain=cfn.expand(p,cfn.SelectiveDecay(mode))
