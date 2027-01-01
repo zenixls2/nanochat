@@ -54,6 +54,61 @@ def norm(w):
     return mx.sqrt(sum(mx.sum(v*v) for v in w.values()))
 
 
+def matched(p,z,mode,keys,pairs):
+    def dot(a,b):
+        return sum((a[k]*b[k]).sum() for k in keys).item()
+    def inputs(t):
+        y=mx.array(t.T)
+        x=mx.concatenate([mx.full((1,len(t)),1015),y[:-1]])
+        assert mx.array_equal(x[1:],y[:-1]).item()
+        return x,y
+    def arm(shared):
+        w={k:(p if shared else z)[k] for k in keys}
+        def expand(v):
+            return cf.expand({**p,**v},mode) if shared else {**z,**v}
+        assert all(mx.array_equal(expand(w)[k],v).item() for k,v in z.items())
+        grad=mx.compile(mx.grad(lambda v,x,y:loss(expand(v),x,y)))
+        @mx.compile
+        def score(v,x,y):
+            return -mx.log(mx.take_along_axis(predict(expand(v),x),y.T[...,None],-1)).mean()
+        out=[]
+        for a,b in pairs:
+            x,y=inputs(a)
+            g=grad(w,x,y)
+            d=dot(g,g)
+            assert np.isfinite(d) and d>0
+            base=score(w,x,y).item()
+            assert abs(base-loss(z,x,y).item())<2e-5
+            def move(t):
+                return {k:w[k]-(t/d)*g[k] for k in keys}
+            def gain(t):
+                return base-score(move(t),x,y).item()
+            lo,hi=0.,.0025
+            while gain(hi)<.01 and hi<.08:
+                lo,hi=hi,hi*2
+            assert gain(hi)>=.01, "unmatched; finite comparison inconclusive"
+            for _ in range(15):
+                mid=(lo+hi)/2
+                if gain(mid)<.01:
+                    lo=mid
+                else:
+                    hi=mid
+            assert abs(gain(hi)-.01)<5e-6
+            changed=expand(move(hi))
+            assert all(mx.array_equal(changed[k],z[k]).item() for k in z if k not in keys)
+            np.testing.assert_allclose(norm({k:changed[k]-z[k] for k in keys}).item(),
+                                       hi/d**.5,rtol=.001)
+            xb,yb=inputs(b)
+            out.append([dot(g,grad(w,xb,yb))/d,score(w,xb,yb).item()-score(move(hi),xb,yb).item()])
+        return np.array(out)
+    c,u=arm(True),arm(False)
+    assert np.isfinite(c+u).all()
+    idx=np.random.default_rng(184).integers(len(c),size=(10000,len(c)))
+    print("PASS matched A gain .01 within 5e-6, expanded norms, frozen non-FFN, shifted NLL")
+    print("B slope and gain C U",c.mean(0),u.mean(0),"U-C",(u-c).mean(0),
+          "Bonferroni 95%",np.quantile((u-c)[idx].mean(1),[.0125,.9875],axis=0))
+
+
 def main(data):
     torch.set_num_threads(1)
     mx.set_cache_limit(48<<20)
@@ -66,9 +121,12 @@ def main(data):
     assert len(keys)==8 and sum(p[k].size for k in keys)==55296
     radius=.001*norm({k:z[k] for k in keys}).item()
     results=[]
-    count,width=(10,32) if sys.argv[2:]==["wide"] else (32,4)
-    pairs=suffix(data,count,width)
+    fresh=sys.argv[2:]==["fresh"]
+    count,width=(19,4) if fresh else ((10,32) if sys.argv[2:]==["wide"] else (32,4))
+    pairs=(suffix(data,19,18).reshape(19,9,4,64) if fresh else suffix(data,count,width))
     print("pairs, documents per side",count,width,flush=True)
+    if sys.argv[2:]==["matched"]:
+        return matched(p,z,mode,keys,pairs)
     for shared in (True,False):
         w0={k:(p if shared else z)[k] for k in keys}
         def unpack(w):
@@ -83,12 +141,34 @@ def main(data):
             prob=mx.take_along_axis(predict(unpack(w),x),y.T[...,None],-1)
             return -np.log(np.asarray(prob).astype(float)).mean()
         scores=[]
-        for i,(a,b) in enumerate(pairs):
+        for i,block in enumerate(pairs):
             def inputs(t):
                 y=mx.array(t.T)
                 x=mx.concatenate([mx.full((1,width),1015),y[:-1]])
                 assert mx.array_equal(x[1:],y[:-1]).item()
                 return x,y
+            if fresh:
+                train=[inputs(t) for t in block[:-1]]
+                assert len(train)==8
+                first=step(w0,*train[0])
+                ends=[]
+                for schedule in (train,[train[0]]*8):
+                    w=first
+                    for batch in schedule[1:]:
+                        new=step(w,*batch)
+                        if i==0:
+                            v,u=unpack(new),unpack(w)
+                            np.testing.assert_allclose(norm({k:v[k]-u[k] for k in keys}).item(),radius,rtol=1e-4)
+                            assert all(mx.array_equal(v[k],z[k]).item() for k in z if k not in keys)
+                        w=new
+                    ends.append(w)
+                test=inputs(block[-1])
+                scores.append([score(w,*test) for w in ends])
+                if i==0:
+                    for w,s in zip(ends,scores[-1]):
+                        assert abs(loss(unpack(w),*test).item()-s)<2e-5
+                continue
+            a,b=block
             x,y=inputs(a)
             w=w0
             for j in range(8):
@@ -103,11 +183,13 @@ def main(data):
                 assert abs(loss(unpack(w),x,y).item()-scores[-1][0])<2e-5
         results.append(np.array(scores))
     a,b=(results[0]-results[1]).T
-    stats=np.stack([a,b,2*b-a],1)
+    stats=np.stack([a,b,a-b if fresh else 2*b-a],1)
     assert np.isfinite(stats).all()
     idx=np.random.default_rng(182).integers(count,size=(10000,count))
     print("PASS identical starts, expanded step norms, frozen non-FFN, shifted NLL")
-    print("a b 2b-a nats/token",stats.mean(0),"Bonferroni 95%",
+    if fresh:
+        print("fresh repeat NLL C U",*[r.mean(0) for r in results])
+    print("C-U fresh repeat interaction" if fresh else "a b 2b-a nats/token",stats.mean(0),"Bonferroni 95%",
           np.quantile(stats[idx].mean(1),[.05/6,1-.05/6],axis=0))
 
 

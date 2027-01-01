@@ -345,3 +345,30 @@ run. Larger batches reuse documents and have only ten pairs. Untying
 improved local fitting but lost on other documents relative to C.
 This cannot predict the effect of untying from initialization or
 updating on fresh batches throughout training.
+
+## R183–184: separate reuse and fit magnitude
+
+R183 partitions the same 684 documents into 19 disjoint blocks of nine
+four-document batches. Both schedules start with the same gradient step.
+Use eight distinct A batches or repeat the first eight times. Score only
+the ninth batch B, after step eight. C−U in B nats/token:
+
+| schedule | C | U | C−U, simultaneous 95% |
+|---|---:|---:|---:|
+| fresh | 3.638171 | 3.643825 | −.005654 [−.008941,−.002496] |
+| repeat | 3.651220 | 3.704013 | −.052794 [−.063526,−.042269] |
+
+Paired interaction +.047139 [.037002,.057153]. Changing batches
+substantially narrows the deficit; C still wins at equal step length.
+
+R184 uses the original 32 pairs of four-document batches. The Walsh
+expansion L is an isometry, so compact gradient dot products equal
+expanded gradient dot products projected by LLᵀ. For each arm report
+`dot(gB,gA)/dot(gA,gA)` and B loss reduction when A loss drops .01
+nat/token (A-only doubling bracket and bisection, tolerance 5e−6).
+U−C slope −.001021 [−.003212,.001114]; finite gain −.00000987
+[−.00003187,.00001150] nat/token. Neither resolves a directional effect.
+Both experiments reuse training documents and R161, with 10,000 paired
+resamples and Bonferroni correction within each experiment. Separate
+guard passes: `r183.log`, `r184.log`. No weights exported or validation
+scores computed. These local effects do not establish full-training BPB.
