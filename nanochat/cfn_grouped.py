@@ -187,6 +187,7 @@ class ValueWalsh(bytes):
 
 def expand(p,multi=False,*,dense=False):
     pair191=getattr(multi,"pair191",False)
+    mix194=getattr(multi,"mix194",False)
     routes=getattr(multi,"routes",None)
     amplitude=getattr(multi,"amplitude",None)
     quartic=getattr(multi,"quartic",False)
@@ -340,6 +341,10 @@ def expand(p,multi=False,*,dense=False):
             z["glu"+s]=mx.concatenate([sparse_map(w.swapaxes(1,2),coords(g)).T
                                        for w,g in ((gate,a),(value,b))],1)
             h=np.array([[(-1)**((r&c).bit_count()) for c in range(8)] for r in range(8)])
+            if mix194:
+                mix=mx.array((h[:,b]/np.sqrt(8)).astype("f"))
+                mixed_value=(mix[:,None,:]*value.transpose(1,0,2).reshape(1,12,384)).reshape(96,384)
+                z["glu"+s]=mx.concatenate([z["glu"+s][:,:384],mixed_value],1)
             signs=mx.array((h[(a+b)%8]/np.sqrt(8)).astype("f"))
             z["down"+s]=(p["down"+s].reshape(384,1,12)*signs[:,:,None]).reshape(384,96)
         elif sparse:

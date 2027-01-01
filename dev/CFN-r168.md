@@ -543,3 +543,43 @@ zero. R188−R161 decrease intervals also all include zero. R190−R161
 layer 2 +0.002591 [0.000091,0.005203] is exploratory given multiple
 comparisons. No evidence here that R188 has worse first-order transfer.
 Guard, shifted NLL, zero intervention and first-pair full gradient checks passed.
+
+### R193: last-layer nonlinearity at matched training loss
+
+Reset R161 for each of 32 disjoint hash-ordered groups from the unused
+training suffix. Fit 16 documents, evaluate four others, 64 positions each.
+Compare the last FFN and its fixed parameter tangent, preserving nonlinear
+downstream prediction. Check initial gradients, shifted loss and FP64 oracle.
+Take normalized steps of 0.001 times the initial parameter norm, bisecting
+the first crossing of 0.05 nat/token improvement (64-step cap). Both arms
+averaged 7.375 steps, maximum matching error 9.73e-6. Other-document NLL
+3.72340536 vs 3.72340732, difference −1.96e-6, paired bootstrap 95%
+[−1.11e-5,+7.28e-6], 17/32 wins. This difference is smaller than the
+matching tolerance. No detectable advantage here. No probe weights saved.
+
+### R194: multi-output cross-group rank
+
+For the even part of SwiGLU, SiLU(g)−SiLU(−g)=g makes each contribution
+half the product of the gate and value projections. Flatten coefficients
+for input groups 0 and 1 into a 144 by 96 matrix. R191 uses six units in
+each orientation, both writing to output mode 1, so rank is at most 12.
+R194 applies a normalized order-eight Walsh transform to value inputs.
+For each output mode m, gate group i in {0,1} accesses the opposite input
+via value group (m−i) mod 8. Each mode has twelve available units. Assign
+distinct monomials across the 96 units, and the twelve output coordinates
+in each mode, setting unused units to zero. This gives rank 96 for this
+group pair. Other pairs can change simultaneously.
+
+First preflight stopped before training: the expansion lost the mode flag
+when converting to the Walsh base. Capture it earlier. Fresh guarded retry
+passed unchanged FP64 tolerance (TV 7.05e-8), adjoint and causal checks;
+all four layers attained rank 96 at initialization. Same R191 training
+protocol, 122,144 FP32 weights. Compare to R191 and R161 on reload.
+
+594.32 s, 422.4 MiB sampled RSS. Fresh guarded audit of
+`8291500dc4dd9f8ee6e951e1d02159bb6039d5f3b47f84bf88bd9174998538a7`:
+2.079495660 BPB. Difference vs R191 −0.000197 [−0.004527,+0.004064],
+24/45 blocks improved; vs R161 +0.010488 [+0.006483,+0.014478], 10/45;
+vs R104 +0.178091, 0/45. First 512 FP64 max TV 2.462e-6, zero flips.
+R87 unrestricted 0/2048, four-choice 522/2048, no strict groups. Reject.
+Full rank on a single pair does not ensure independent control across pairs.

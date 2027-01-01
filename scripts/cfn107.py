@@ -261,8 +261,15 @@ def oracle(params,x,multi=False,features=None,inputs=None):
             inputs.append(before.copy())
         if getattr(condition,"pair191",False):
             mix=np.zeros((b,t,8,12))
+            values=before.reshape(b,t,8,12)
+            if getattr(condition,"mix194",False):
+                for stride in (1,2,4):
+                    pairs=values.reshape(b,t,-1,2,stride,12)
+                    one,two=pairs[:,:,:,0],pairs[:,:,:,1]
+                    values=np.stack([one+two,one-two],3).reshape(b,t,8,12)
+                values=values/np.sqrt(8)
             for r,u in enumerate(np.split(before,8,-1)):
-                for c,v in enumerate(np.split(before,8,-1)):
+                for c,v in enumerate(np.split(values.reshape(b,t,96),8,-1)):
                     idx=slice(6*c,6*c+6)
                     g=u@p["glu"+s][r,:,idx]
                     val=v@p["glu"+s][r,:,48+idx.start:48+idx.stop]
@@ -495,7 +502,15 @@ def check(multi=False,cool=False,adamw=False):
         if getattr(multi,"pair191",False):
             for s in "0123":
                 assert sum(p[k+s].size for k in ("glu","down"))==13824
-                assert (np.count_nonzero(np.asarray(z["glu"+s]),axis=0)==12).all()
+                g,v=np.split(np.asarray(z["glu"+s]).astype(float),2,1)
+                mixed=getattr(multi,"mix194",False)
+                assert (np.count_nonzero(g,axis=0)==12).all()
+                assert (np.count_nonzero(v,axis=0)==(96 if mixed else 12)).all()
+                if mixed:
+                    cross=g[:12,None]*v[None,12:24]+v[:12,None]*g[None,12:24]
+                    rank=np.linalg.matrix_rank(cross.reshape(144,384)@np.asarray(z["down"+s]))
+                    assert rank==96,rank
+                    print("PASS R194 cross-group rank",s,rank,flush=True)
                 for k in ("glu"+s,"down"+s):
                     def energy(q):
                         w=expand({**p,k:q},multi)[k]
@@ -971,9 +986,10 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
-    if name=="r191":
+    if name in ("r191","r194"):
         mode=partition(data,"r161")
         mode.pair191=True
+        mode.mix194=name=="r194"
         return mode
     if name=="r188":
         mode=partition(data,"r161")
@@ -1106,7 +1122,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175","r176","r177","r180","r181","r188","r191") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175","r176","r177","r180","r181","r188","r191","r194") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):
