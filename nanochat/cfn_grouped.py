@@ -62,6 +62,10 @@ class SelectiveDecay(bytes):
     """R133 with write-dependent field retention."""
 
 
+class CounterRotation(SelectiveDecay):
+    """Opposite fixed rotations of head and tail decoder coordinates."""
+
+
 class HeadDelta(SelectiveDecay):
     """Four independent output directions per frequent token."""
 
@@ -116,6 +120,7 @@ class ValueWalsh(bytes):
 
 
 def expand(p,multi=False,*,dense=False):
+    counter_rotate=isinstance(multi,CounterRotation)
     head_delta=isinstance(multi,HeadDelta)
     interleave=isinstance(multi,Interleave)
     if interleave:
@@ -265,6 +270,10 @@ def expand(p,multi=False,*,dense=False):
             z["clock"+s]=p["clock"+s].reshape(4,4) if multi in (True,"heads") else p["clock"+s]
     if frame:
         z["decoder"]=decoder(embedding,p["emit"],frame)
+    if counter_rotate:
+        sign=mx.array((2*mask.astype("f")-1)[:,None])
+        a,b=embedding[:,::2],embedding[:,1::2]
+        z["decoder"]=mx.stack([63*a-16*sign*b,63*b+16*sign*a],-1).reshape(1024,96)/65
     if head_delta:
         basis=np.cos(np.pi/96*np.arange(1,5)[:,None]*(np.arange(96)+.5))/np.sqrt(48)
         change=p["delta"]@mx.array(basis.astype("f"))

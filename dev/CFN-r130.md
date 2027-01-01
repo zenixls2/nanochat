@@ -573,3 +573,14 @@ allocation; these contrasts do not isolate either change. Relative excess
 vs R131 8.837%; +.177908 BPB vs R104. FP64 max TV 2.667e-6 with no
 argmax changes on the first 512 positions; R87 0 unrestricted, 495/2048
 four-choice, no strict groups. Both guard runs passed (`r152{,audit}.log`).
+
+## R153: opposite decoder rotations
+
+Keep the R140 trainable tensors, training order and optimizer. For each
+adjacent pair (a,b) in a decoder row, emit (63a−16sb,63b+16sa)/65,
+where s is +1 for the frequent partition and −1 otherwise. The identity
+63²+16²=65² preserves the two within-partition Gram matrices. Cross-partition
+products may change. This introduces no independent decoder parameters.
+Check against FP64 block matrices, unchanged inputs, per-row cosine 63/65,
+and decoder intervention. Require the upper paired 95% bound against R140
+below zero for retention at step 48,000; report both contributions.
