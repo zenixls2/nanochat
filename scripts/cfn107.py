@@ -381,7 +381,11 @@ def oracle(params,x,multi=False,features=None,inputs=None):
             for j in range(2,t):
                 l,r=orig[:,j-2],orig[:,j-1]
                 hidden[:,j]+=.25*(l*r if isinstance(condition,PastProduct) else (l+r)/2)
-        h=h+mul(hidden,"down"+s).reshape(b,t,d)
+        update=mul(hidden,"down"+s).reshape(b,t,d)
+        if getattr(condition,"product_write",False):
+            u=mul(first,"down"+s).reshape(b,t,d)
+            update+=u*(update-u)/4
+        h=h+update
         if condition=="hybrid" and i==0:
             ag,cg=np.split(before@p["free_up"],2,-1)
             h=h+(ag*sig(ag)*cg)@p["free_down"]
@@ -670,7 +674,16 @@ def check(multi=False,cool=False,adamw=False):
                 ref=expand(p,multi,dense=True)
                 for s in "0123":
                     compare(feed(z,vec,s,vec),feed(ref,vec,s,vec),4e-6,1e-4)
-                ordinary={k:v for k,v in ref.items() if k!="cascade"}
+                if getattr(multi,"product_write",False):
+                    assert z["product_write"].item()==.25
+                    plain={k:v for k,v in z.items() if k!="product_write"}
+                    zero=dict(z,product_write=mx.array(0.))
+                    compare(feed(plain,vec,"0",vec),feed(zero,vec,"0",vec),1e-6,0)
+                    assert mx.abs(feed(z,vec,"0",vec)-feed(zero,vec,"0",vec)).max().item()>1e-6
+                    compare(mx.grad(lambda t:feed(z,t,"0",t).sum())(vec),
+                            mx.grad(lambda t:feed(ref,t,"0",t).sum())(vec),6e-6,1e-4)
+                    print("PASS R206 write product intervention and input gradient",flush=True)
+                ordinary={k:v for k,v in ref.items() if k not in ("cascade","product_write")}
                 print("PASS R204 packed parity vs original all layers",flush=True)
             base=feed(ordinary,vec,"0",vec)
             compare(f(vec,0.),base,3e-6,1e-4)
@@ -1079,6 +1092,10 @@ def partition(data,name):
         print("PASS matched R202 initialization",name,REPLICAS[name],mode.init_seed,flush=True)
         return mode
     from scripts.srn_r93_control import digest
+    if name=="r206":
+        mode=partition(data,"r204full")
+        mode.product_write=True
+        return mode
     if name=="r204full":
         mode=partition(data,"r200")
         mode.packed=True

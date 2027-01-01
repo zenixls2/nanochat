@@ -122,7 +122,16 @@ def feed(p,h,s,u):
             first=c+half(x+p["inner"]*c,2,4)
         else:
             first=half(x,0)
-        return first+half(x+p["cascade"]*first,1)
+        if "gate_value" in p:
+            assert "packed" in p
+            g,v=p["gate_value"][0],p["gate_value"][1]
+            a=(x+g*first)@p["glu"+s][:,384:576]
+            b=(x+v*first)@p["glu"+s][:,576:]
+            return first+(a*mx.sigmoid(a)*b)@p["down"+s][192:]
+        second=half(x+p["cascade"]*first,1)
+        if "product_write" in p:
+            return first+second+p["product_write"]*first*second
+        return first+second
     if "rotated_gate" in p or "roundtrip" in p:
         a,b=mx.split(norm(h)@p["glu"+s],2,-1)
         return (rotated_gate(a,"rotated_gate" in p)*b)@p["down"+s]

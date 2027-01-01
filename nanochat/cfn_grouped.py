@@ -190,6 +190,7 @@ class ValueWalsh(bytes):
 
 
 def expand(p,multi=False,*,dense=False):
+    product_write=getattr(multi,"product_write",False)
     packed=getattr(multi,"packed",False) and not dense
     down_base=getattr(multi,"down_base",None)
     haar=getattr(multi,"haar",None)
@@ -477,6 +478,8 @@ def expand(p,multi=False,*,dense=False):
         z[amplitude]=mx.array(0.19634954084936207)
     if cascade is not None:
         z["cascade"]=mx.array(cascade)
+        if product_write:
+            z["product_write"]=mx.array(.25)
         if packed:
             from .cfn_walsh_metal import mapping
             assert inner is None

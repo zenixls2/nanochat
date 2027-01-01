@@ -782,3 +782,25 @@ Reload BPB 2.066055911. Paired block bootstrap on reused validation:
 Excess over R131 8.143% [7.652%,8.628%]. FP64 max TV 3.1934e−6,
 zero flips on the first 512 positions. R87 unrestricted 0/2048, choice
 492/2048, neither had a strict group. Adopt the layout for speed only.
+
+### R205 — gate and value sensitivity
+
+Frozen R204, 684 unique documents from the unused training suffix, split
+by alternating sorted document hashes. One aligned 64-target window per
+document. In all four second stages, change the gate/value inputs to
+`x+gu` and `x+vu`. On the first 342 documents, `(16g,16v)` and BPB:
+`(4,4)` 2.076785, `(5,3)` 2.104996, `(3,5)` 2.107927, `(5,5)` 2.124496,
+`(3,3)` 2.120166. Neither constant-sum change won. Per protocol leave
+the other half unscored. Guarded `r205.log` passed uniform-control,
+causality and intervention checks. This tests sensitivity after training.
+
+### R206 — conditional output directions
+
+Retain R204's `u=A(x)` and `v=B(x+u/4)` and write `u+v+(u*v)/4`
+elementwise in each layer. For one second-stage hidden scalar with
+down vector w, the matrix of output derivatives across inputs becomes
+`diag(w)(ones+U/4)` where columns of U are first-stage writes. When
+every entry of w is nonzero this has the rank of `ones+U/4`, potentially
+above one. This is a local sensitivity statement. It adds no learned
+coefficients. Screen seed 107 against R204 after 48k steps; run a
+seed-202 paired replication only if the reloaded point estimate wins.
