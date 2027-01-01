@@ -24,7 +24,7 @@ def initial():
     return p
 
 
-def read(z,bias,mode,retention=None,channel_cost=None):
+def read(z,bias,mode,retention=None,channel_cost=None,delayed=False):
     q,k,dt,offset,v=mx.split(z,[16,32,48,64],-1)
     if bias.ndim==2:
         b,t,_=z.shape
@@ -34,6 +34,9 @@ def read(z,bias,mode,retention=None,channel_cost=None):
         q,k,dt,offset,v=map(split,(q,k,dt,offset,v))
         bias=mx.broadcast_to(bias[None],(b,*bias.shape)).reshape(b*heads,1,-1)
     k=mx.sigmoid(k)
+    def previous(a):
+        return mx.concatenate([mx.zeros_like(a[:,:1]),a[:,:-1]],axis=1)
+    write=previous(k) if delayed else k
     if retention:
         assert z.shape[1]<=64
         cost=.5*mx.square(k*k) if retention=="selective" else mx.full(k.shape,1/32)
@@ -42,12 +45,15 @@ def read(z,bias,mode,retention=None,channel_cost=None):
             cost=mx.broadcast_to(channel_cost,k.shape)
         # A constant gauge cancels in q*k; keep |c| <= 16 for FP32 VJPs.
         c=mx.cumsum(cost,1)-(16. if retention=="selective" else 1.)
-        k=k*mx.exp(c)
+        k=write*mx.exp(c)
         q=mx.softmax(q,axis=-1)*mx.rsqrt(mx.exp(2*c)+mx.cumsum(k*k,1))
     else:
+        k=write
         q=mx.softmax(q,axis=-1)*mx.rsqrt(1+mx.cumsum(k*k,1))
     theta=mx.cumsum(3.12*mx.sigmoid(dt+bias),1)
     phi=theta+3.14159265*mx.tanh(offset)
+    if delayed:
+        theta=previous(theta)
     if mode=="static":
         phi,theta=mx.zeros_like(phi),mx.zeros_like(theta)
     a=mx.concatenate([q*mx.cos(phi),q*mx.sin(phi)],-1)
@@ -120,7 +126,7 @@ def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None):
         src=u@p["src"+s]
         if write_trace is not None:
             write_trace.append(mx.sigmoid(src[...,16:32]))
-        history=read(src,p["clock"+s],mode,retention,p.get("cost"+s))
+        history=read(src,p["clock"+s],mode,retention,p.get("cost"+s),"delayed" in p)
         prev=mx.pad(u[:,:-1],[(0,0),(1,0),(0,0)])
         if "bilateral" in p or "left" in p:
             scale=p["bilateral"] if "bilateral" in p else p["left"]

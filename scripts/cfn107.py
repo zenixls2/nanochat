@@ -192,8 +192,12 @@ def oracle(params,x,multi=False,features=None):
                     energy=np.zeros((b,16))
                     rows=[]
                     for j in range(t):
-                        state=state*(rate[:,j]*np.exp(1j*angle[:,j]))[...,None]+kk[:,j,:,None]*val[:,j,None,:]
-                        energy=energy*rate[:,j]**2+kk[:,j]**2
+                        rot=np.exp(1j*angle[:,j])
+                        delayed=getattr(condition,"delayed",False)
+                        mag=(kk[:,j-1] if j else np.zeros_like(kk[:,0])) if delayed else kk[:,j]
+                        key=mag*rot if delayed else mag
+                        state=state*(rate[:,j]*rot)[...,None]+key[...,None]*val[:,j,None,:]
+                        energy=energy*rate[:,j]**2+mag**2
                         w=soft(qq[:,j])*np.exp(1j*3.14159265*np.tanh(off[:,j]))/np.sqrt(1+energy)
                         rows.append((state*w[...,None]).real.sum(1))
                     chunks.append(np.stack(rows,1))
@@ -465,6 +469,23 @@ def check(multi=False,cool=False,adamw=False):
             assert np.all(diff[...,mask]==0) and diff[...,~mask].max()>1e-6
             assert diff.min()>-1e-6
             print("PASS R142 tail-only logit intervention",flush=True)
+        if getattr(multi,"delayed",False):
+            from nanochat.cfn_wide import read
+            original=expand(p,ByteEnds(multi,multi.ends))
+            assert set(z)-set(original)=={"delayed"}
+            for key in original:
+                np.testing.assert_array_equal(np.asarray(z[key]),np.asarray(original[key]))
+            assert mx.max(mx.abs(predict(original,x)-predict(z,x))).item()>1e-7
+            probe=mx.ones((1,3,160))
+            def field(a):
+                return read(a,z["clock1"],"phase","selective",delayed=True)
+            answer=field(probe)
+            assert mx.max(mx.abs(answer[:,0])).item()==0
+            # First value has no previous key and must never enter the field.
+            alt=mx.concatenate([probe[:,:1,:64],mx.zeros((1,1,96))],-1)
+            compare(answer,field(mx.concatenate([alt,probe[:,1:]],1)),1e-7,0)
+            assert mx.max(mx.abs(answer[:,1])).item()>1e-6
+            print("PASS delayed phase key, zero first write, unchanged weights",flush=True)
         if isinstance(multi,(SelectiveDecay,FixedDecay)):
             plain={k:v for k,v in z.items() if k not in ("selective","fixed")}
             assert mx.max(mx.abs(predict(plain,x)-predict(z,x))).item()>1e-7
@@ -692,6 +713,10 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name=="r167":
+        mode=partition(data,"r161")
+        mode.delayed=True
+        return mode
     if name=="r166":
         mode=partition(data,"r161")
         assert np.count_nonzero(mode.ends[0]!=mode.ends[1])==745
@@ -782,7 +807,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):

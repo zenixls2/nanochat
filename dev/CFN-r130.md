@@ -814,3 +814,38 @@ against an independent FP64 recurrence and intervene on suffixes.
 This isolates alignment, omitting Falcon-1A's normalized gain. For a
 later residual rule, scalar ridge shrinkage and diagonal CFN decay
 have different stability conditions; rederive the bound before use.
+
+R166 input rotation: 612.33 s, 426.5 MiB sampled worker RSS, reload
+2.079364351 (+.010357 against R161, 95% [.005775,.015433]).
+R167 delayed key: 635.66 s, 423.4 MiB, reload 2.077340452
+(+.008333 [.003593,.013086], 15/45 blocks improved; +.175936
+against R104, 0/45). SHA256 `4e33498a26c4fb006042538a0ccb58c43cc7394b6983f4b1fae9032b2f602146`.
+Both used 122144 parameters, 48000 updates and separate guarded
+training and reload checks. R167 first stopped before training on
+a shadowed fixture variable; fixed and restarted with fresh checks.
+First 512 FP64 max TV 2.565e-6 / 2.949e-6, zero flips, R87 unrestricted
+0/2048 both. Reject both changes on the reused development set.
+
+### MatMul-free LM: deployment hypothesis
+
+[Zhu et al.](https://doi.org/10.1038/s43588-026-01089-4), public
+abstract and figures 1–3, [preprint](https://arxiv.org/abs/2406.02528),
+[GPU source](https://github.com/ridgerchu/matmulfreellm/blob/8222c153636c04bc322f1c99d927ff4499c40a06/mmfreelm/ops/fusedbitnet.py#L458-L477).
+For ternary codes T and output scale s, y_j = s_j (sum of inputs
+at positive codes minus sum at negative codes). Gate products,
+normalization and rescaling remain. The public fused path invokes
+F.linear; actual instruction savings depend on backend. Figure 3c
+uses random weights at 1/3/7/14B. Loihi 2 throughput and energy
+comparisons against edge GPUs do not predict Apple GPU performance.
+
+R147 motivates independent ternary FFNs as a separate deployment
+comparison. For four width-96 SwiGLUs with hidden size H and FP32
+per-output scales, payload = 4×66848 + 4×3×96×H/4 + 4×4×(2H+96)
+bytes. H=384 gives 391808 bytes before metadata vs 488576 for
+122144 FP32 scalars. This buys 442368 independent codes but requires
+separate accounting for latent training weights, partition, scales,
+packing and runtime buffers. No measured BPB or latency yet. Keep
+the equal-parameter track separate. A packed Metal implementation
+should first reproduce an explicit signed-sum reference, then compare
+batch-one generation with unpacked GEMV including scale and unpack
+costs. CFN phase contractions and vocabulary projections remain.

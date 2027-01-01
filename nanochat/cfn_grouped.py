@@ -178,6 +178,7 @@ class ValueWalsh(bytes):
 def expand(p,multi=False,*,dense=False):
     shifts=getattr(multi,"shifts",None)
     pairs166=getattr(multi,"pairs166",None)
+    delayed=getattr(multi,"delayed",False)
     ends=multi.ends if isinstance(multi,ByteEnds) else None
     past="past_product" if isinstance(multi,PastProduct) else "past_mean" if isinstance(multi,PastMean) else None
     counter_rotate=isinstance(multi,CounterRotation)
@@ -374,6 +375,8 @@ def expand(p,multi=False,*,dense=False):
         z[past]=mx.array(.25)
     if retention:
         z[retention]=mx.array(1.)
+    if delayed:
+        z["delayed"]=mx.array(1.)
     if pairs:
         z[pairs]=mx.array(.5)
     if evidence:
