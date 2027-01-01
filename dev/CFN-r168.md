@@ -316,3 +316,32 @@ adjoint to a recursive Cayley-Dickson reference and check the Gram
 identity. Keep seed 107, 122144 FP32 parameters, 48000 updates and the
 paired R161 acceptance rule. The alternate short fitting study would
 require untouched training documents, so it is deferred.
+
+Reject R181. Training 606.17 s, 425.5 MiB sampled RSS. Final digest
+`904babc20d176abfc0b103b66f3a6c1086d87b7fc03c12672c7321539b922c1a`.
+Guarded reload: 2.073520190 BPB, +.004513 [.000351,.008674] vs R161,
+17/45 wins. +.172116 vs R104, 0/45 wins. First 512 FP64 max TV
+3.767e-6, zero flips. R87 unrestricted 0/2048, choice 510/2048,
+zero strict groups. Both guarded checks passed.
+
+## R182: local fitting and transfer after untying all four FFNs
+
+The same training cache contains 814396 unused tokens. Reverse replay
+verified complete documents after offset 98304421; 684 eligible after
+document exclusion and alignment. Take one aligned window per document,
+order by full text hash, reset R161 for each pair. Freeze all non-FFN
+weights. C keeps sharing; U releases all FFN matrices from exactly the
+same expanded values. Both take eight full gradient steps on A, each
+of length .001 times initial expanded FFN norm. B only enters scoring.
+No weights saved. Separate guards passed (`r182.log`, `r182wide.log`).
+
+| pairs × docs per side | a = C−U on A | b = C−U on B | 2b−a |
+|---|---:|---:|---:|
+| 32 × 4 | .64832 [.63377,.66280] | −.04916 [−.05574,−.04301] | −.74664 [−.76576,−.72684] |
+| 10 × 32 | .30146 [.29641,.30687] | −.04120 [−.04475,−.03652] | −.38386 [−.39164,−.37695] |
+
+Nats per token, 10000 paired resamples, Bonferroni 95% within each
+run. Larger batches reuse documents and have only ten pairs. Untying
+improved local fitting but lost on other documents relative to C.
+This cannot predict the effect of untying from initialization or
+updating on fresh batches throughout training.
