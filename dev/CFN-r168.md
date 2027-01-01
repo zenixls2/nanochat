@@ -853,3 +853,12 @@ and value separately read `x + coefficient * first`, initially at 0.25.
 The implementation uses distributivity for parallel projection. Compare
 the fixed seed-107 endpoint to R204 first. Stop if it does not improve;
 otherwise require a same-chart fixed control and replication at seed 202.
+
+Training and independent reload passed separate guards. Final SHA-256
+`bfb9538ac80a8cbe22b65a7fd3ba5e3e3a7126d598a1a4cece449479109cd936`,
+808.87 s, 435.7 MiB sampled worker peak. Reload 2.066869290 BPB,
+R208 minus R204 +0.000813 [−0.003777, +0.005328], 23/45 blocks won;
+minus R104 +0.165465, 0/45. Excess over R131 8.185%. First 512 FP64
+max TV 3.023e−6, zero flips. R87 unrestricted 0/2048, choice 507/2048,
+both strict 0/512. Stop at seed 107. This joint change cannot isolate
+the effect of coupling from that of the optimizer coordinates.
