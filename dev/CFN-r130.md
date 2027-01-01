@@ -734,3 +734,23 @@ This preserves the rank of the input table but changes the relationship
 to the decoder. Use the R140 schedule, seed 107 and final 48k endpoint.
 Require negative one-sided 97.5% paired upper bounds vs R161 and R140,
 plus a lower BPB than R104 for the overall goal.
+
+Guarded training and frozen audit passed. R160: 609.62 s, 425.3 MiB,
+2.078595853. R161: 603.93 s, 419.9 MiB, 2.069007539. R160 minus R161
++0.009588 [0.004866, 0.014768], minus R140 +0.000126 [−0.004989,
+0.005256]. Reject the spelling hypothesis. The shuffled control sets
+an exploratory low: −0.009463 [−0.014530, −0.004158] vs R140, 36/45
+blocks won, but +8.297% vs R131 and +0.167603 vs R104 (0/45).
+Max TV vs FP64 over 512 positions 5.41e−6 / 2.99e−6, zero flips;
+R87 unrestricted 0/2048 for both. Single seed, reused development set.
+
+## R162: paired late FFN step size
+
+Train R140 once through step 40,000. Branch from the same weights,
+moments and generator state. Keep the original schedule or double only
+the eight glu/down update rates for steps 40,001–48,000. This costs
+56,000 updates total. No model export or validation. Compare pre-update
+loss over the last 4,096 training batches, divided by their byte count.
+Bootstrap 64 consecutive blocks in pairs, 10,000 draws. For baseline
+minus doubled, a positive lower 95% limit supports doubling; a nonpositive
+upper limit rejects it. This tests late adaptation on one stream only.
