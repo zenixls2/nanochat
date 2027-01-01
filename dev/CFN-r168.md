@@ -804,3 +804,14 @@ every entry of w is nonzero this has the rank of `ones+U/4`, potentially
 above one. This is a local sensitivity statement. It adds no learned
 coefficients. Screen seed 107 against R204 after 48k steps; run a
 seed-202 paired replication only if the reloaded point estimate wins.
+
+Guarded `r206.log` and separately guarded `r206audit.log` passed.
+Seed 107 took 704.11 s (430.8 MiB sampled peak RSS), SHA-256
+`1ca985567dac002dd2cded7daa9a66d05081422332a4e6abe81efcafff2f39e6`.
+Reloaded BPB 2.067551484, +0.001496 against R204 (20/45 blocks improved;
+paired 95% interval [-0.003551, +0.006424]). Skip seed 202. Removing
+the product after training raised BPB by 0.394746 to 2.462297, showing
+dependence without a demonstrated improvement over retraining without it.
+Against R104 the gap was +0.166147 (0/45), and relative excess over R131
+was 8.221%. FP64 max TV 3.371e-6 on the first 512 positions, zero argmax
+changes. R87 unrestricted 0/2048, four-choice 481/2048, no strict groups.

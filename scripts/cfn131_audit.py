@@ -110,6 +110,14 @@ def main(data,*extras):
         bits[name]=evaluate(name,lambda a:wide.predict(z,a),val,fixture)
         assert abs(bits[name].sum()/lengths.sum()-wide.score(z,val,3,16)[0])<2e-6
         arm=cfn.REPLICAS.get(name,name)
+        if name=="r206":
+            assert z["product_write"].item()==.25 and mode.cascade==.25
+            plain={k:v for k,v in z.items() if k!="product_write"}
+            zero=dict(z,product_write=mx.array(0.))
+            tv=.5*mx.abs(wide.predict(plain,x)-wide.predict(zero,x)).sum(-1).max().item()
+            assert tv<1e-4,tv
+            control=evaluate(name+" frozen product removed",lambda a:wide.predict(plain,a),val,fixture)
+            print("product removal BPB change",(control-bits[name]).sum()/lengths.sum())
         if name=="r203":
             assert mode.inner==mode.cascade==.25
             reset=dict(z,inner=mx.array(0.))
