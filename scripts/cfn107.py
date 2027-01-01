@@ -9,7 +9,7 @@ from nanochat.cfn_grouped import Grouped,initial,expand,objective
 
 
 from nanochat.cfn_grouped import ValueWalsh,SparseFFN,sparse_edges,sparse_map,SelectiveDecay,FixedDecay,TailEvidence
-from nanochat.cfn_grouped import LagPairs,SamePairs,FrameOutput,Interleave,FourFFN,HeadDelta,CounterRotation
+from nanochat.cfn_grouped import LagPairs,SamePairs,FrameOutput,Interleave,FourFFN,HeadDelta,CounterRotation,CoordinateGate
 
 
 def sparse_reference(p):
@@ -185,6 +185,13 @@ def oracle(params,x,multi=False):
                 readout*=b_gate
             h=h+readout
         before=norm(h)
+        if isinstance(condition,CoordinateGate):
+            a=before@p["coord"+s]
+            v=before*a*sig(a)
+            h=h+np.concatenate([side@w for side,w in zip(np.split(v,2,-1),p["down"+s])],-1)
+            if i==0:
+                local=norm(h)
+            continue
         if condition=="silu72":
             a=before@p["up"+s]
             h=h+(a*sig(a))@p["down"+s]
@@ -348,6 +355,27 @@ def check(multi=False,cool=False,adamw=False):
             plain={k:v for k,v in z.items() if k not in ("selective","fixed")}
             assert mx.max(mx.abs(predict(plain,x)-predict(z,x))).item()>1e-7
             print("PASS FP64 recurrent field and retention intervention",type(multi).__name__,flush=True)
+        if isinstance(multi,CoordinateGate):
+            from nanochat.cfn_wide import coordinate_feed
+            rng=np.random.default_rng(154)
+            u=rng.uniform(.5,1.5,96)
+            direction=rng.normal(size=(96,96))
+            k=u[:,None]*direction+np.diag(direction@u)
+            recovered=(k-np.diag((k@u)/(2*u)))/u[:,None]
+            np.testing.assert_allclose(recovered,direction,atol=1e-12)
+            v=mx.array(rng.normal(size=(2,7,96)).astype("f"))
+            def ref(v,a,b):
+                g=v@a
+                sides=mx.split(v*(g*mx.sigmoid(g)),2,-1)
+                return mx.concatenate([sides[j]@b[j] for j in range(2)],-1)
+            for s in "0123":
+                args=(v,p["coord"+s],p["down"+s])
+                compare(coordinate_feed(*args),ref(*args),2e-6,1e-5)
+                def grads(fn):
+                    return mx.grad(lambda *w:mx.sum(v*fn(*w)),argnums=[0,1,2])(*args)
+                for a,b in zip(grads(coordinate_feed),grads(ref)):
+                    compare(a,b,6e-6,1e-4)
+            print("PASS R154 Jacobian inverse and block forward/backward",flush=True)
         if isinstance(multi,FourFFN):
             base=initial(SelectiveDecay(multi))
             for k,w in initial(multi).items():
@@ -537,6 +565,8 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name=="r154":
+        return CoordinateGate(partition(data,"r133"))
     if name=="r153":
         return CounterRotation(partition(data,"r133"))
     if name=="r152":
@@ -584,7 +614,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):

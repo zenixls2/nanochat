@@ -61,7 +61,15 @@ def read(z,bias,mode,retention=None,channel_cost=None):
     return result
 
 
+def coordinate_feed(x,a,b):
+    gate=x@a
+    v=(x*gate*mx.sigmoid(gate)).reshape(-1,2,48).swapaxes(0,1)
+    return (v@b).swapaxes(0,1).reshape(x.shape)
+
+
 def feed(p,h,s,u):
+    if "coord"+s in p:
+        return coordinate_feed(norm(h),p["coord"+s],p["down"+s])
     if "lag_pairs" in p or "same_pairs" in p:
         from .srn_metal import glu
         x=norm(h)

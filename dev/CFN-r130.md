@@ -584,3 +584,36 @@ products may change. This introduces no independent decoder parameters.
 Check against FP64 block matrices, unchanged inputs, per-row cosine 63/65,
 and decoder intervention. Require the upper paired 95% bound against R140
 below zero for retention at step 48,000; report both contributions.
+
+R153: 613.49 s, 445.8 MiB sampled RSS, SHA-256
+`d017d60e7f644b2e55c0ff6093f6d7cad5ca70ef5edb3bfda6512714571b1084`.
+Reload 2.075632935 BPB, −.002837 vs R140 [−.007128,+.001668], 29/45
+blocks improved. Head −.001069 [−.004695,+.002735], tail −.001768
+[−.003898,+.000323]. Exploratory comparison with R142: −.000040
+[−.004843,+.004675]. Lowest compact point estimate, fails retention.
+Excess vs R131 8.644%; vs R104 +.174229 BPB, 0/45 blocks improved.
+
+## R154: coordinate values and independent gates
+
+Start from R140, replacing each FFN with F(x)=B(x ⊙ SiLU(Ax)) on the
+normalized input, using column notation. A is dense 96×96; B has two
+48×48 diagonal blocks. Each FFN keeps 13,824 parameters. For fixed
+invertible B, x with nonzero coordinates, D=diag(x), and J the input
+Jacobian, K=2B⁻¹dJ₀[H]=DH+diag(Hx). Thus H=D⁻¹(K−diag(D⁻¹Kx/2)).
+Local controllability at one input does not establish joint control at
+many inputs. Test this inverse away from zero, grouped products and
+gradients against separate products, and independent FP64 inference.
+Require ≤2.043057 BPB and a negative paired upper bound vs R140.
+
+R154: SHA-256 `790c8046fd49053107497b96be9590c0b2b42447d510026a631cd143ca61e170`.
+Reload 2.091206255 BPB, +.012736 vs R140 [.007470,.017891] and
++.012971 vs R150 [.007609,.017986], only 7/45 blocks improved against
+R150. Train 462.72 vs 489.01 s (5.4% shorter), sampled RSS 419.2 vs
+418.2 MiB. Reject. Times are single training runs excluding validation.
+
+Both training runs and both independent reloads passed fresh guard checks
+(`H22/r22/r153{,audit}.log`, `r154{,audit}.log`). FP64 max TV on the
+first 512 positions 2.814e−6 and 2.577e−6 respectively, no flips.
+R87 unrestricted 0/2048 for both; four-choice 520 and 505, no strict
+groups. Intervals resample 45 validation blocks; they omit training seed
+variation and repeated development-set selection.
