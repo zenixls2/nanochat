@@ -85,3 +85,44 @@ R170 guarded training and independent reload passed. SHA256
 R161 +.006776 [.002859,.010836], 15/45 improved. Gap vs R104
 +.174379, 0/45 improved. First 512 FP64 max TV 3.043e-6, zero
 argmax changes. R87 unrestricted 0/2048. Reject this allocation.
+
+## R171: curved down projections
+
+Keep R161's four 384-unit FFNs with 13,824 independent FP32 coefficients
+each. For each down coefficient let p be its signed unit Walsh expansion
+and q the same expansion negated on the last 48 output columns. Half the
+support lies in each half, so p and q are orthonormal. Replay initial
+coefficient a from seed 107, set s=.28/sqrt(48) and t=(theta-a)/s.
+Use the expansion
+
+    (a+s asinh(t)) p + s t²/(1+sqrt(1+t²)) q.
+
+Its derivative is (p+t q)/sqrt(1+t²). Disjoint supports give JᵀJ=I.
+The initial function and derivative agree with R161. The tangent can
+rotate while its dimension stays fixed. The 18,432 fixed initial values
+require 72 KiB at runtime if retained, reproducible from the initializer.
+Test the final checkpoint against R161 with a paired 45-block interval;
+require its upper bound below zero for adoption.
+
+Guarded training and frozen audit passed. SHA256
+`d434e6a388abd9601de09a01defb89d7d1e2849bfc05e9207d5b50b7977bdc3a`.
+616.63 s, 428.6 MiB sampled RSS. BPB 2.078385939; vs R161 +.0093784
+[.004656,.014316], 14/45 improved. Vs R104 +.176982, 0/45 improved.
+FP64 first 512 max TV 3.502e-6, zero flips. R87 unrestricted 0/2048,
+four-choice 496/2048 with one complete group. Reject.
+
+## R172: mutually unbiased bases, gradient diagnostic
+
+On R169's 20 pairs of 16 training batches per half, freeze R161.
+Pull each down gradient back by output group, comparing the original
+Walsh coordinates to 8 different orthogonal bases on 8x8 tiles of the
+reshaped 96x48 coefficients. Sum negative pairwise inner product magnitudes
+within each layer and half. Bootstrap 20 whole pairs. Require an upper
+95% bound below 1 on the aggregate conflict ratio before full training.
+This measures local gradients only; a changed forward map can alter them.
+
+Guarded diagnostic passed (640 batches, 1,310,720 targets). The maximum
+absolute cross-group projection entry fell from 1/8 to 1/64, but the
+aggregate conflict ratio was 1.030597 [0.972799,1.084086]. Only the
+fourth layer's point estimate decreased. Skip full training. This does
+not estimate the BPB of a retrained model.

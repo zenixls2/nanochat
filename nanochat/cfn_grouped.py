@@ -182,6 +182,7 @@ class ValueWalsh(bytes):
 
 
 def expand(p,multi=False,*,dense=False):
+    origins=getattr(multi,"origins",None)
     shifts=getattr(multi,"shifts",None)
     pairs166=getattr(multi,"pairs166",None)
     delayed=getattr(multi,"delayed",False)
@@ -342,6 +343,13 @@ def expand(p,multi=False,*,dense=False):
             z["down"+s]=mx.array(frames()[i].astype("f")) if frame else diag(p["down"+s])
             if "second"+s in p:
                 z["down"+s]=mx.concatenate([z["down"+s][:,:48],diag(p["second"+s])[:,48:]],1)
+            if origins is not None:
+                a=origins["down"+s]
+                sigma=.28/48**.5
+                t=(p["down"+s]-a)/sigma
+                center=a+sigma*mx.arcsinh(t)
+                bend=sigma*t*t/(1+mx.sqrt(1+t*t))
+                z["down"+s]=mx.concatenate([diag(center+bend)[:,:48],diag(center-bend)[:,48:]],1)
             if interleave:
                 z["down"+s]=weave(z["down"+s].T).T
         if i:
