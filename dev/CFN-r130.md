@@ -535,3 +535,31 @@ Estimate AB (untying), BC and DE (input), BD and CE (decoder), EF
 and decoder. Bonferroni over six comparisons; AF is a separate replay
 check against R147. These interventions change capacity and optimization.
 Unbinding all tokens cannot identify a frequency-specific effect.
+
+`H22/r22/r151.log`: all six guarded arms completed (432.0 MiB sampled
+worker RSS). Gains on the training suffix:
+
+| Contrast | BPB reduction | Simultaneous interval |
+|---|---:|---:|
+| AB | .057554 | [.054893,.060298] |
+| BC | .021666 | [.019292,.024303] |
+| DE | .014549 | [.012544,.016460] |
+| BD | .021447 | [.019155,.023774] |
+| CE | .014330 | [.012242,.016393] |
+| EF | .019975 | [.017792,.022292] |
+
+Only AB passed. It adds 44,800 coordinates. AF was .113524
+[.111064,.116097] (ordinary 95%), .002970 below R147's .116494.
+The endpoint contrast did not reproduce exactly. The logs retain
+contrasts only, so they cannot localize the discrepancy to A or F.
+
+## R152: partial untying within budget
+
+Keep R140, reduce the tail rank from 26 to 25 and rescale the retained
+projection by √(26/25). Spend the freed 800+96 coordinates on a
+zero-initialized 224×4 output correction for the frequent partition.
+Its fixed basis is rows 1 through 4 of the orthonormal 96-point DCT-II,
+excluding DC. Test isometry, rank, decoder isolation and an independent
+FP64 cosine sum. Retain only if the 48,000-step reload's paired BPB
+interval against R140 lies below zero. Report both partitions' loss
+contributions with the full byte denominator. This tests the net trade.

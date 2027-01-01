@@ -26,6 +26,10 @@ def initial(multi=False):
         p["head"]=mx.array(rng_head.normal(0,.1,(224,96)).astype("f"))
         p["E"]=mx.array(rng_head.normal(0,.1,(800,26)).astype("f"))
         p["Eproj"]=mx.array(rng_head.normal(0,26**-.5,(26,96)).astype("f"))
+        if isinstance(multi,HeadDelta):
+            p["E"]=p["E"][:,:25]
+            p["Eproj"]=p["Eproj"][:25]*(26/25)**.5
+            p["delta"]=mx.zeros((224,4))
     for s in "0123":
         p["lag"+s]=block(12,12,.35)
         if isinstance(multi,FourFFN):
@@ -56,6 +60,10 @@ def initial(multi=False):
 
 class SelectiveDecay(bytes):
     """R133 with write-dependent field retention."""
+
+
+class HeadDelta(SelectiveDecay):
+    """Four independent output directions per frequent token."""
 
 
 class FourFFN(SelectiveDecay):
@@ -108,6 +116,7 @@ class ValueWalsh(bytes):
 
 
 def expand(p,multi=False,*,dense=False):
+    head_delta=isinstance(multi,HeadDelta)
     interleave=isinstance(multi,Interleave)
     if interleave:
         r,c,j=np.ogrid[:8,:8,:48]
@@ -256,6 +265,10 @@ def expand(p,multi=False,*,dense=False):
             z["clock"+s]=p["clock"+s].reshape(4,4) if multi in (True,"heads") else p["clock"+s]
     if frame:
         z["decoder"]=decoder(embedding,p["emit"],frame)
+    if head_delta:
+        basis=np.cos(np.pi/96*np.arange(1,5)[:,None]*(np.arange(96)+.5))/np.sqrt(48)
+        change=p["delta"]@mx.array(basis.astype("f"))
+        z["decoder"]=embedding+mx.pad(change,[(0,800),(0,0)])[mx.array(order.astype("i"))]
     if retention:
         z[retention]=mx.array(1.)
     if pairs:

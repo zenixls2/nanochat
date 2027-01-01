@@ -9,7 +9,7 @@ from nanochat.cfn_grouped import Grouped,initial,expand,objective
 
 
 from nanochat.cfn_grouped import ValueWalsh,SparseFFN,sparse_edges,sparse_map,SelectiveDecay,FixedDecay,TailEvidence
-from nanochat.cfn_grouped import LagPairs,SamePairs,FrameOutput,Interleave,FourFFN
+from nanochat.cfn_grouped import LagPairs,SamePairs,FrameOutput,Interleave,FourFFN,HeadDelta
 
 
 def sparse_reference(p):
@@ -223,6 +223,11 @@ def oracle(params,x,multi=False):
     if multi is True or multi=="lift":
         e=e+.15*(e**2-(e**2).mean(0))/np.sqrt((e**2).mean(0)+1e-6)
     decoder=p.get("decoder",e)
+    if isinstance(condition,HeadDelta):
+        decoder=e.copy()
+        for j in range(4):
+            phase=(2*np.arange(96)+1)*(j+1)*np.pi/192
+            decoder[mask]+=p["delta"][:,j,None]*np.cos(phase)/np.sqrt(48)
     def emission(a,k):
         q=mul(a,k).reshape(b,t,-1)
         logits=q@decoder.T+bias
@@ -284,6 +289,10 @@ def check(multi=False,cool=False,adamw=False):
             expected=w*(1-.00032 if w.ndim>=2 else 1)-.0032*(m[k]/.1)/(mx.sqrt(v[k]/.001)+1e-8)
             compare(new[k],expected,2e-6,2e-5)
         print("PASS decoupled AdamW and unmodified moments",flush=True)
+    if isinstance(multi,HeadDelta):
+        init=expand(p,multi)
+        assert mx.array_equal(init["E"],init["decoder"]).item()
+        p["delta"]=.1*mx.random.normal((224,4))
     precision(p,x,multi)
     z=expand(p,multi)
     if isinstance(multi,bytes):
@@ -304,6 +313,15 @@ def check(multi=False,cool=False,adamw=False):
         table=np.asarray(z["E"])
         np.testing.assert_array_equal(table[mask],np.asarray(p["head"]))
         assert np.linalg.matrix_rank(table)==96
+        if isinstance(multi,HeadDelta):
+            assert mx.array_equal(z["E"],init["E"]).item()
+            assert np.linalg.matrix_rank(table[~mask])==25
+            diff=np.asarray(z["decoder"])-table
+            assert not diff[~mask].any()
+            coef=np.asarray(p["delta"])
+            np.testing.assert_allclose(diff[mask]@diff[mask].T,coef@coef.T,atol=2e-7)
+            assert mx.max(mx.abs(predict(init,x)-predict(z,x))).item()>1e-7
+            print("PASS R152 rank 25, decoder-only intervention and DCT isometry",flush=True)
         if isinstance(multi,TailEvidence):
             from nanochat.cfn_wide import heads
             old=heads(expand(p,SelectiveDecay(multi)),x)[1]
@@ -504,6 +522,8 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name=="r152":
+        return HeadDelta(partition(data,"r133"))
     if name=="r150":
         return FourFFN(partition(data,"r133"))
     if name=="r148":
@@ -547,7 +567,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):
