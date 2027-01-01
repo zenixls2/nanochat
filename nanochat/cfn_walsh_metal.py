@@ -27,7 +27,13 @@ def mapping(rows,cols,shuffle,layout):
             uint y=r*I+i, x=c*J+j;
             for (uint n=0;n<{shuffle};++n) y=(y%12)*8+y/12;
     """
-    if layout=="glu":
+    if layout=="splitup":
+        assert (rows,cols)==(12,96)
+        address+="x=(j%2)*384+(j/48)*192+c*24+(j%48)/2;"
+    elif layout=="splitdown":
+        assert (rows,cols,shuffle)==(48,12,0)
+        address+="y=(y%2)*192+y/2;"
+    elif layout=="glu":
         address+="x=(j/(J/2))*(4*J)+c*(J/2)+j%(J/2);"
     elif layout=="src":
         address+="x=j<8 ? (j/2)*16+c*2+j%2 : 64+c*12+j-8;"

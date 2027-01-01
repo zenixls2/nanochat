@@ -748,3 +748,21 @@ Missed the screen. Keep R200. Relative excess over R131 was 8.194%.
 First 512 positions: max FP64 TV 2.974e−6, no argmax changes, μ=0 vs
 two-stage execution of these same weights max TV 3.875e−6. R87 unrestricted
 0/2048, forced choice 496/2048, zero strict groups in either mode.
+
+### R204 — pack the two R200 halves in Metal
+
+For hidden index `h`, place the unit at `192*(h%2)+h//2`. Within each
+half place gate columns before value columns. Use the same addresses for
+the adjoint gather. No edges are removed: the first write receives both
+the direct gradient and one quarter of the second stage's input gradient.
+The scalar expression and all 122,144 trainable FP32 coefficients are
+unchanged. The original layout remains the independent scan reference.
+
+Guarded `r204.log`: on the first training batch with nonzero readouts,
+maximum absolute differences in probabilities, loss and each layer's
+input gradient were zero; compact parameter gradient difference was
+2.0955e−9. After 64 warmup steps, 32 alternating-order pairs of 16 Adam
+steps each, synchronized per block, gave 14.906 vs 14.463 ms per step
+(medians), 32 wins, median speed ratio 1.03130 [1.02910, 1.03294].
+The bootstrap samples paired blocks in one session. This measures short
+run throughput; Adam can accumulate the observed FP32 differences.

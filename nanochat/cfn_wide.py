@@ -112,6 +112,9 @@ def feed(p,h,s,u):
     if "cascade" in p:
         x=norm(h)
         def half(t,j,stride=2):
+            if "packed" in p:
+                a,b=mx.split(t@p["glu"+s][:,384*j:384*(j+1)],2,-1)
+                return (a*mx.sigmoid(a)*b)@p["down"+s][192*j:192*(j+1)]
             a,b=mx.split(t@p["glu"+s][:,j::stride],2,-1)
             return (a*mx.sigmoid(a)*b)@p["down"+s][j::stride]
         if "inner" in p:

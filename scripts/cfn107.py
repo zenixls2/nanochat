@@ -665,6 +665,13 @@ def check(multi=False,cool=False,adamw=False):
                         mx.grad(lambda t:f(t,.25).sum())(vec),6e-6,1e-4)
                 assert mx.max(mx.abs(feed(z,vec,"0",vec)-reset(vec))).item()>1e-6
                 print("PASS inner zero recovers R200 output and input gradient; active intervention",flush=True)
+            if getattr(multi,"packed",False):
+                assert "packed" in z
+                ref=expand(p,multi,dense=True)
+                for s in "0123":
+                    compare(feed(z,vec,s,vec),feed(ref,vec,s,vec),4e-6,1e-4)
+                ordinary={k:v for k,v in ref.items() if k!="cascade"}
+                print("PASS R204 packed parity vs original all layers",flush=True)
             base=feed(ordinary,vec,"0",vec)
             compare(f(vec,0.),base,3e-6,1e-4)
             compare(mx.grad(lambda t:f(t,0.).sum())(vec),
@@ -1072,6 +1079,10 @@ def partition(data,name):
         print("PASS matched R202 initialization",name,REPLICAS[name],mode.init_seed,flush=True)
         return mode
     from scripts.srn_r93_control import digest
+    if name=="r204full":
+        mode=partition(data,"r200")
+        mode.packed=True
+        return mode
     if name=="r203":
         mode=partition(data,"r200")
         mode.inner=.25
