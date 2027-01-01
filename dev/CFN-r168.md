@@ -410,3 +410,29 @@ gain indexing, exact finite variance, value-side gradient equivalence,
 clean endpoint and FP64 max TV 2.499e−6 (512 positions, zero flips).
 R87 vocab 0/2048, choice 482, strict zero. Both experiments used one
 seed and reused development data; intervals capture block variation only.
+
+## R187: rotate before or after SiLU
+
+Keep the four independent R161 FFNs at 13,824 parameters each. For gate
+and value preactivations a,b, rotate adjacent coordinates by π/4 with R.
+Write f = SiLU and use the following features before the usual down map:
+
+    control: (f(a) + Rᵀ R f(a)) ⊙ b / 2
+    wide:    (f(a) + Rᵀ f(Ra)) ⊙ b / 2
+
+The control equals R161 in real arithmetic. MLX may reuse repeated SiLU
+expressions, so measured compute equality is not assumed. The wide arm
+uses 768 scalar nonlinear responses with 384 output coordinates. Since
+f(t) = t/2 + t tanh(t/2)/2, the odd term cancels in the difference.
+For column inputs (u,v), rotating gives (u−v,u+v)/√2. The second coordinate
+of Rᵀ(Ra)² is √2 uv (elementwise square). Thus the new gate contributes
+mixed quadratic terms, while the leading term after multiplying by b is
+identical. This changes cubic and higher interactions in the FFN without
+creating independent weights.
+
+Training-only screen: two sequential seed-107 runs on the same 48,000
+updates, one worker. Compare final mean nats/token on one aligned 64-token
+window per eligible document in the unused training suffix (684 documents
+reused from R182). Do not save models or score validation. Proceed only if
+the upper 95% paired document bootstrap bound (10,000 draws) for wide
+minus control is negative. The interval does not cover seed uncertainty.

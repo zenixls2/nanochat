@@ -98,7 +98,20 @@ def fourth(a,b,scale):
     return product*mx.sigmoid(a)+scale*mx.square(product)
 
 
+def rotated_gate(a,wide):
+    def turn(x,sign):
+        v,w=x[...,::2],x[...,1::2]
+        return mx.stack([v-sign*w,w+sign*v],-1).reshape(x.shape)*(.5**.5)
+    def silu(x):
+        return x*mx.sigmoid(x)
+    b=silu(turn(a,1)) if wide else turn(silu(a),1)
+    return .5*(silu(a)+turn(b,-1))
+
+
 def feed(p,h,s,u):
+    if "rotated_gate" in p or "roundtrip" in p:
+        a,b=mx.split(norm(h)@p["glu"+s],2,-1)
+        return (rotated_gate(a,"rotated_gate" in p)*b)@p["down"+s]
     if s=="0" and "quartic" in p:
         a,b=mx.split(norm(h)@p["glu0"],2,-1)
         return fourth(a,b,p["quartic"])@p["down0"]
