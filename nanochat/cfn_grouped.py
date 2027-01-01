@@ -59,6 +59,9 @@ def initial(multi=False):
             p["src"+s]=block(12,20,.65)
             p["read"+s]=block(12,12,.22)
             p["clock"+s]=mx.linspace(-4.,1.,16)
+    if hasattr(multi,"down_base"):
+        for k in multi.down_base:
+            p[k]=mx.zeros_like(p[k])
     if getattr(multi,"split_down",False):
         for s in "12":
             p["glu"+s]=p["glu"+s].reshape(8,12,2,48)[...,:32].reshape(8,12,64)
@@ -186,6 +189,8 @@ class ValueWalsh(bytes):
 
 
 def expand(p,multi=False,*,dense=False):
+    down_base=getattr(multi,"down_base",None)
+    independent=getattr(multi,"independent",False)
     pair191=getattr(multi,"pair191",False)
     mix194=getattr(multi,"mix194",False)
     routes=getattr(multi,"routes",None)
@@ -393,6 +398,14 @@ def expand(p,multi=False,*,dense=False):
             up=up.swapaxes(1,2).reshape(96,-1)
             z["glu"+s]=shuffle(rotate@up if multi is True else up,i)
             z["down"+s]=mx.array(frames()[i].astype("f")) if frame else diag(backcoef)
+            if down_base is not None:
+                if independent:
+                    r=np.arange(384)[:,None]
+                    cols=12*((2*(r//48)+r%48)%8)+np.arange(12)
+                    update=sparse_map(backcoef,cols)
+                else:
+                    update=z["down"+s]
+                z["down"+s]=diag(down_base["down"+s])+update
             if donors is not None and s!="2":
                 delta=diag(moved.reshape(8,48,12))
                 z["down"+s]=z["down"+s]+mx.concatenate([delta[:,:48],-delta[:,48:]],1)

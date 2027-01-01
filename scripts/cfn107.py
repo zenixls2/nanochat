@@ -115,6 +115,17 @@ def oracle(params,x,multi=False,features=None,inputs=None):
                 return np.stack([sum((blocks[:,:,r]@p[k][(c-r)%4])*h[r,c]
                                      for r in range(4)) for c in range(4)],2)/2
             groups=a.reshape(*a.shape[:2],8,-1)
+            if hasattr(condition,"down_base") and k.startswith("down"):
+                start=np.asarray(condition.down_base[k],dtype=float)
+                base=start if condition.independent else start+p[k]
+                result=np.stack([sum(h[r,c]*(groups[:,:,r]@base[(c-r)%8])
+                                     for r in range(8)) for c in range(8)],2)/np.sqrt(8)
+                if condition.independent:
+                    for r in range(8):
+                        for c in range(8):
+                            take=slice((c-2*r)%8,None,8)
+                            result[:,:,c]+=groups[:,:,r,take]@p[k][r,take]
+                return result
             if k in exchange:
                 return np.stack([sum(h[r,c]*(groups[:,:,r]@
                     (p[k][(c-r)%8]+(1 if c<4 else -1)*exchange[k][(c-r)%8]))
@@ -435,6 +446,21 @@ def check(multi=False,cool=False,adamw=False):
     assert sum(v.size for v in p.values())==122144
     assert all(v.dtype==mx.float32 for v in p.values())
     mx.random.seed(107)
+    if hasattr(multi,"down_base"):
+        base=initial(bytes(multi))
+        before=expand(p,multi)
+        for k in multi.down_base:
+            assert mx.array_equal(base[k],multi.down_base[k]).item()
+            assert mx.array_equal(before[k],expand(base,bytes(multi))[k]).item()
+            assert mx.abs(p[k]).max().item()==0
+            p[k]=.02*mx.random.normal(p[k].shape)
+            def norm2(q):
+                return mx.square(expand({**p,k:q},multi)[k]-before[k]).sum()
+            compare(mx.grad(norm2)(p[k]),2*p[k],1e-6,1e-5)
+            if multi.independent:
+                mask=np.asarray(expand({**p,k:mx.ones_like(p[k])},multi)[k]-before[k])!=0
+                assert (mask.sum(1)==12).all() and (mask.sum(0)==48).all()
+        print("PASS seed-107 frozen down, equal start, delta adjoint, independent",multi.independent,flush=True)
     if isinstance(multi,Rotated):
         for s in "0123":
             assert mx.max(mx.abs(p["angle"+s])).item()==0
@@ -986,6 +1012,11 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name in ("r196","r197"):
+        mode=partition(data,"r161")
+        mode.down_base={k:v for k,v in initial(mode).items() if k.startswith("down")}
+        mode.independent=name=="r196"
+        return mode
     if name in ("r191","r194"):
         mode=partition(data,"r161")
         mode.pair191=True
@@ -1122,7 +1153,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175","r176","r177","r180","r181","r188","r191","r194") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175","r176","r177","r180","r181","r188","r191","r194","r196","r197") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):

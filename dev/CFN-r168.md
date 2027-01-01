@@ -583,3 +583,31 @@ protocol, 122,144 FP32 weights. Compare to R191 and R161 on reload.
 vs R104 +0.178091, 0/45. First 512 FP64 max TV 2.462e-6, zero flips.
 R87 unrestricted 0/2048, four-choice 522/2048, no strict groups. Reject.
 Full rank on a single pair does not ensure independent control across pairs.
+
+### R195: cross-pair coupling
+
+Use 16 unused training documents and each model's own fixed layer inputs.
+For each of 28 unordered group pairs use the even bilinear component only.
+For independent Rademacher arrays a,b over 64 positions and 96 outputs,
+E[(aᵀJp Jqᵀb)²] = ‖Jp Jqᵀ‖²_F. Use 64 draws per document and layer,
+sharing draws across pairs and models. Ratios of estimated sums can be biased.
+The first two checks mixed FP32 gradient recomputation with squared Gram
+precision. Check recomputation separately and compare FP64 dot products
+to einsum on identical inputs. Fresh guarded rerun passed.
+
+Off-diagonal share, R194 minus R161, averaged over four layers:
+−0.017096 [−0.020577,−0.012801], paired document bootstrap. Disjoint pairs
+account for 21.6–43.0% by layer in R161, zero in R194 because the gate
+groups have separate parameters. R194 has 71.0–74.3% on pairs sharing one
+group. No support for higher total coupling as the explanation for R194.
+
+### R196 and R197: independently writable edges
+
+Start from the same R161 function. Regenerate the four initial down maps
+from seed 107 (72 KiB compact fixed arrays). Learn zero-initialized deltas:
+R196 maps hidden group g, unit j to output group (2g+j) mod 8. For fixed j
+the offset g+j visits all eight Walsh coefficients once. Each output
+receives 48 independently writable edges. R197 uses the original Walsh
+map on deltas. Both preserve delta Frobenius norm and 122,144 trainable
+FP32 parameters. Same 48,000 steps. Require the paired 95% upper bound
+on R196 minus R197 BPB below zero to support independent edits.
