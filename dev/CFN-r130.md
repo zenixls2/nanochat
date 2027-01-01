@@ -680,3 +680,40 @@ need not vary independently across positions.
 Compare fixed reloaded endpoints. Require R157 to beat R104 and R158
 with negative one-sided 97.5% upper bounds for both paired differences
 (45 contiguous blocks, 10,000 resamples). Also report R140 for context.
+
+Both guarded runs and the separate guarded `r158audit` passed. Fixed endpoints:
+
+| Arm | Training s | Sampled RSS MiB | Reload BPB | FP64 max TV (512) | R87 unrestricted / choice |
+|---|---:|---:|---:|---:|---:|
+| R157 | 858.28 | 423.3 | 2.078161486 | 2.993e−6 | 0 / 473 |
+| R158 | 840.36 | 421.4 | 2.082284628 | 2.909e−6 | 0 / 494 |
+
+Zero FP64 argmax changes and zero strict R87 groups in either setting.
+Removing the new branch left the first two predictions unchanged and affected
+later ones. R157 minus R158 −0.004123 [−0.009010,+0.000266], 26/45 wins;
+minus R140 −0.000309 [−0.004705,+0.004067], 24/45; minus R104
++0.176757 [+0.168987,+0.185104], 0/45. Reject on both primary bounds.
+SHA-256 in order:
+`90ce4438f856039b780ccdadd13d7bbac6f8c98c51785a73d5669359403c8cf5`,
+`f506271d3fe77206f1ceff24d987fd556d9f9ae70242593ed2959da6b8fe68fd`.
+
+## R159: reshape compact Adam directions
+
+Use R140 inference, initialization and training schedule. For each of
+12 compact 96×48 directions D (gate, value, transposed down per layer),
+normalize by the Frobenius norm, compute `Y=3X−X(XᵀX)` and rescale Y
+to the original norm. Zero stays zero. Keep Adam moments unchanged.
+On [0,1] the singular value map `s(3−s²)` is increasing with decreasing
+relative gain. Each ratio to the largest singular value is nondecreasing,
+so stable rank cannot fall in exact arithmetic. This may amplify noise.
+Check against FP64 SVD. Require the final reload to beat 1.901404381 BPB
+and the 95% paired upper bound against R104 to be negative.
+
+Guarded training and independent reload passed (`r159.log`, `r159audit.log`).
+SHA-256 `9b681365ba8383ca818b634c736de77527a067285bd1aded9a934810be33b78a`.
+586.85 s, sampled peak RSS 422.8 MiB. Reload BPB 2.082392947, excess
+8.998% over R131. Paired differences vs R140 +0.003923 [0.000356,0.007455],
+15/45 blocks improved; R153 +0.006760 [0.001610,0.011818], 13/45;
+R104 +0.180989 [0.172747,0.189584], 0/45. First 512 positions FP64
+max TV 5.360e−6, zero flips. R87 unrestricted 0/2048, choice 510,
+both strict 0. Reject this optimizer change. Single seed, reused validation.
