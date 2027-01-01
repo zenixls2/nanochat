@@ -302,3 +302,17 @@ R87 unrestricted 0/2048; choice 542/2048, zero strict groups.
 By position quartiles the R161 deltas are +.003379, +.006005,
 +.006607, +.008507. The harmonic test cannot establish which features
 are useful for language modeling or explain this trend.
+
+## R181: orthogonal output gradients for each hidden vector
+
+Use R161 with only `down0` changed. Group the 384 hidden units into
+48 octonions and the 96 outputs into 12. For each output compute
+`sum_j w_ij h_j / sqrt(8)` via a signed XOR Metal expansion. Right
+multiplication by `h_j` scales norms by `||h_j||`; disjoint output
+coefficients give `J J^T = ||h||² I_96 / 8` for the Jacobian with
+respect to 4608 compact coefficients. This says nothing about gradients
+from different inputs or Adam-preconditioned steps. Compare the Metal
+adjoint to a recursive Cayley-Dickson reference and check the Gram
+identity. Keep seed 107, 122144 FP32 parameters, 48000 updates and the
+paired R161 acceptance rule. The alternate short fitting study would
+require untouched training documents, so it is deferred.

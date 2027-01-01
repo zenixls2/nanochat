@@ -185,6 +185,7 @@ def expand(p,multi=False,*,dense=False):
     routes=getattr(multi,"routes",None)
     amplitude=getattr(multi,"amplitude",None)
     quartic=getattr(multi,"quartic",False)
+    oct_down=getattr(multi,"oct_down",False)
     donors=getattr(multi,"donors",None)
     origins=getattr(multi,"origins",None)
     shifts=getattr(multi,"shifts",None)
@@ -424,6 +425,15 @@ def expand(p,multi=False,*,dense=False):
         z[amplitude]=mx.array(0.19634954084936207)
     if quartic:
         z["quartic"]=mx.array(1/16)
+    if oct_down:
+        from .cfn_walsh_metal import mapping,signs
+        if dense:
+            r,c=np.indices((8,8))
+            factor=np.array(signs())[r^c,r]/np.sqrt(8)
+            blocks=p["down0"][mx.array((r^c).astype("i"))]*mx.array(factor.astype("f"))[:,:,None,None]
+            z["down0"]=blocks.swapaxes(1,2).reshape(384,96)
+        else:
+            z["down0"]=mapping(48,12,0,"oct")(p["down0"])
     if pairs:
         z[pairs]=mx.array(.5)
     if evidence:

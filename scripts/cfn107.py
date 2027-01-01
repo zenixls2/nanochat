@@ -88,6 +88,9 @@ def oracle(params,x,multi=False,features=None):
     def norm(a):
         return a/np.sqrt((a*a).mean(-1,keepdims=True)+1e-5)
     def mul(a,k,n=0):
+        if k=="down0" and getattr(condition,"oct_down",False):
+            return np.einsum("btri,drc,dij->btcj",a.reshape(*a.shape[:2],8,48),
+                             basis("oct"),p[k],optimize=True)/np.sqrt(8)
         if isinstance(condition,FrameOutput) and k.startswith("down"):
             from nanochat.cfn_frames import frames
             return a.reshape(*a.shape[:2],384)@frames()[int(k[-1])]
@@ -520,6 +523,18 @@ def check(multi=False,cool=False,adamw=False):
             assert np.all(diff[...,mask]==0) and diff[...,~mask].max()>1e-6
             assert diff.min()>-1e-6
             print("PASS R142 tail-only logit intervention",flush=True)
+        if getattr(multi,"oct_down",False):
+            from nanochat.cfn_walsh_metal import mapping
+            op=mapping(48,12,0,"oct")
+            v=np.random.default_rng(181).normal(size=(8,48))
+            j=np.einsum("ri,drc->cdi",v,basis("oct")).reshape(8,-1)/np.sqrt(8)
+            np.testing.assert_allclose(j@j.T,np.eye(8)*(v*v).sum()/8,atol=1e-12)
+            u=np.arange(96,dtype="f").reshape(8,12)/96
+            grad=mx.grad(lambda w:((mx.array(v.reshape(1,384).astype("f"))@op(w))*
+                                   mx.array(u.reshape(1,96))).sum())(p["down0"])
+            np.testing.assert_allclose(np.asarray(grad).reshape(384,12),j.T@u,atol=1e-6)
+            compare(z["down0"],expand(p,multi,dense=True)["down0"],1e-7,0)
+            print("PASS R181 octonion Gram, Metal forward and adjoint",flush=True)
         if getattr(multi,"quartic",False):
             from nanochat.cfn_wide import fourth
             u=np.cos(np.arange(8)*np.pi/4).astype("f")
@@ -905,6 +920,10 @@ def config(name):
 
 def partition(data,name):
     from scripts.srn_r93_control import digest
+    if name=="r181":
+        mode=partition(data,"r161")
+        mode.oct_down=True
+        return mode
     if name=="r180":
         mode=partition(data,"r161")
         mode.quartic=True
@@ -1028,7 +1047,7 @@ def partition(data,name):
 
 if __name__=="__main__":
     data,out=map(Path,sys.argv[1:])
-    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175","r176","r177","r180") else config(out.name)
+    multi,cool,adamw=(partition(data,out.name),True,False) if out.name in ("r133","r134","r136","r138","r139","r140","r141","r142","r144","r145","r146","r148","r150","r152","r153","r154","r155","r156","r157","r158","r160","r161","r163","r164","r165","r166","r167","r168","r170","r171","r174","r175","r176","r177","r180","r181") else config(out.name)
     train(data,out,lambda:Grouped(multi,cool,adamw),lambda:check(multi,cool,adamw),48000,
           lambda p,*args:measure(p,*args,multi=multi),prepare_data=shared)
     if isinstance(multi,bytes):
