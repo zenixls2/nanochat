@@ -45,9 +45,13 @@ def batches(cache):
                 yield mx.array(a),mx.array(b)
 
 
-def fit(out,p,loss,stream,*,short_update=None,learning_rate=schedule):
+def fit(out,p,loss,stream,*,short_update=None,learning_rate=schedule,average=False):
     short=short_update is not None
-    update,flat,_=(short_update if short else optimizer)(p)
+    update,flat,view=(short_update if short else optimizer)(p)
+    if average:
+        from scripts import cfn_tail_average as tail
+        tail.check_average(flat,view,p)
+        count=0
     beta=.95 if short else .999
     @mx.compile
     def step(w,m,v,x,y,lr,c1,c2):
@@ -63,6 +67,14 @@ def fit(out,p,loss,stream,*,short_update=None,learning_rate=schedule):
             before=flat(p)
         l,p,m,v=step(p,m,v,x,y,mx.array(learning_rate(i)),mx.array(1-.9**i),mx.array(1-beta**i))
         mx.async_eval(l,p,m,v)
+        if average and (index:=tail.sample_index(i)):
+            assert index==count+1
+            count=index
+            mean=flat(p) if count==1 else tail.update(mean,flat(p),mx.array(count,mx.float32))
+            mx.async_eval(mean)
+            if i==48000:
+                assert count==128
+                p=view(mean)
         if sample:
             change=mx.abs(flat(p)-before).max().item()
             assert change<.00374

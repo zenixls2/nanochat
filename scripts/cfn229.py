@@ -202,6 +202,7 @@ if __name__=="__main__":
     jobs["r271"]=(271,107)
     jobs["r272"]=(272,107)
     jobs["r273"]=(262,107)
+    jobs["r274"]=(262,107)
     if out.name in jobs:
         n,seed=jobs[out.name]
         p,decode=build(n,seed)
@@ -217,7 +218,7 @@ if __name__=="__main__":
         if delayed:
             check_decay()
         fit(out,p,lambda w,x,y:objective(decode(w),x,y),batches(cache),
-            learning_rate=delayed_decay if delayed else schedule)
+            learning_rate=delayed_decay if delayed else schedule,average=out.name=="r274")
         sys.exit(0)
     assert out.name in ("r229screen","r240screen","r261screen","r263screen","r264screen")
     order=arms if out.name=="r229screen" else (233,240,241,239)

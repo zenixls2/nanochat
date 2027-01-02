@@ -118,7 +118,7 @@ def measure(fn,w,reference,p,val,prefixes):
 def main(data,pin,name):
     mx.set_cache_limit(48<<20)
     assert name in (*PAIRED,"r236a")
-    raw,decode=build(233 if name=="r236a" else 262 if name in ("r266","r273") else int(name[1:]))
+    raw,decode=build(233 if name=="r236a" else 262 if name in ("r266","r273","r274") else int(name[1:]))
     check(raw,decode)
     cf=decode(load(data,name,pin,raw))
     path=data.parents[1]/"Gemma4Compare/seed107/exits.npz"

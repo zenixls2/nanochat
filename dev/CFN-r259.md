@@ -283,3 +283,24 @@ through 16,384 and compress the remaining cosine schedule linearly
 to finish at the same rate on step 48,000. The sum of rates increases
 by 40.31% and the sum of squared rates by 70.00%. These are schedule
 statistics; Adam's actual updates also depend on gradient history.
+
+R273 took 686.131 s (143,273 tok/s), sampled RSS 110.8 MiB, MLX
+peak 413.84 MiB. The 2,634,436-byte archive restored weights and all
+106,168,320 probabilities bitwise. BPB 1.839683970 was +0.001120
+versus R262 (95% −0.002051 to +0.004395, 19/45 blocks improved)
+and +0.007450 versus Gemma (+0.001989 to +0.012140). Only the first
+16 positions improved over R262. Gemma/CFN tok/s were 1217/1670
+uncached and 1307/2193 tiled; paired ratios 1.369 (1.357–1.378)
+and 1.679 (1.661–1.692), each 60/60. CFN max TV 7.01e-6, no flips.
+
+## R274 tail averaging
+
+Use R262's original schedule. After every 16th update from 45,968
+through 48,000, incorporate the FP32 parameters into an online arithmetic
+mean. The mean never feeds back to Adam. Export only this final estimator
+at 48,000; generation uses one model. The mean sample age is 1,016 steps.
+With independent equal-variance noise the mean would divide variance
+by 128, but neighboring samples are correlated and drift can introduce
+bias. Check the index sequence, flattening round trip and online update
+against a separate FP64 synthetic mean before training. The training
+loss printed at 48,000 precedes the last Adam update and averaging.
