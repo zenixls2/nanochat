@@ -51,7 +51,7 @@ def build(n,seed=107):
     return p,decode
 
 
-def screen(n,cache,factory=build,opt=optimizer):
+def screen(n,cache,factory=build,opt=optimizer,inspect_final=None):
     p,decode=factory(n)
     check(p,decode)
     update,_,_=opt(p)
@@ -67,6 +67,8 @@ def screen(n,cache,factory=build,opt=optimizer):
         l,p,m,v=step(p,m,v,x,y,mx.array(schedule(i)),mx.array(1-.9**i),mx.array(1-.999**i))
         mx.async_eval(l,p,m,v)
     assert i==4096 and math.isfinite(l.item())
+    if inspect_final is not None:
+        inspect_final(p)
     test=mx.compile(loss)
     values=[]
     for x,y in islice(stream,128):

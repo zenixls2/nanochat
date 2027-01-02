@@ -213,8 +213,22 @@ def feed(p,h,s,u):
     return ffn(p,h,s)
 
 
+@mx.custom_function
+def ordered_lookup(table,ids):
+    return table[ids]
+
+
+@ordered_lookup.vjp
+def ordered_lookup_vjp(inputs,grad,output):
+    table,ids=inputs
+    # The incidence matrix depends only on shifted input IDs. Avoid scatter-add.
+    mask=mx.arange(len(table))[:,None]==ids.reshape(1,-1)
+    return mask.astype(table.dtype)@grad.reshape(-1,table.shape[1]),mx.zeros_like(ids)
+
+
 def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None,local_delta=None,hidden_trace=None,ffn_delta=None,split_bias=False):
-    h=p["E"][x.T]
+    ordered="ordered_lookup" in p
+    h=ordered_lookup(p["E"],x.T) if ordered else p["E"][x.T]
     if embedding_delta is not None:
         h=h+embedding_delta
     n=norm(h)
@@ -274,7 +288,7 @@ def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None,local_delta=N
         pooled=local.reshape(*local.shape[:2],6,16).sum(2)*(96**-.5)
         bias=(pooled@p["local_gate"])@p["gate"]
     else:
-        bias=p["gate"][x.T%16]
+        bias=ordered_lookup(p["gate"],x.T%16) if ordered else p["gate"][x.T%16]
     if split_bias:
         return ab,z,bias
     return ab,z+bias[...,None,:]
