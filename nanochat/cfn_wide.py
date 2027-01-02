@@ -24,7 +24,7 @@ def initial(seed=104):
     return p
 
 
-def read(z,bias,mode,retention=None,channel_cost=None,delayed=False):
+def read(z,bias,mode,retention=None,channel_cost=None,delayed=False,variant=None,trace=None):
     d=bias.size
     q,k,dt,offset,v=mx.split(z,[d,2*d,3*d,4*d],-1)
     if bias.ndim==2:
@@ -34,6 +34,12 @@ def read(z,bias,mode,retention=None,channel_cost=None,delayed=False):
             return a.reshape(b,t,heads,-1).swapaxes(1,2).reshape(b*heads,t,-1)
         q,k,dt,offset,v=map(split,(q,k,dt,offset,v))
         bias=mx.broadcast_to(bias[None],(b,*bias.shape)).reshape(b*heads,1,-1)
+    if variant=="forget":
+        v,forget=mx.split(v,[24],-1)
+    if variant=="times":
+        bias=bias+mx.tile(mx.array([-2.,-1.,0.,1.]),b)[:,None,None]
+    if variant=="unit":
+        q=q*mx.rsqrt(mx.mean(q*q,-1,keepdims=True)+1e-5)
     k=mx.sigmoid(k)
     def previous(a):
         return mx.concatenate([mx.zeros_like(a[:,:1]),a[:,:-1]],axis=1)
@@ -41,6 +47,8 @@ def read(z,bias,mode,retention=None,channel_cost=None,delayed=False):
     if retention:
         assert z.shape[1]<=64
         cost=.5*mx.square(k*k) if retention=="selective" else mx.full(k.shape,1/32)
+        if variant=="forget":
+            cost=.5*mx.sigmoid(forget)**4
         if channel_cost is not None:
             assert retention=="selective" and channel_cost.shape==(16,)
             cost=mx.broadcast_to(channel_cost,k.shape)
@@ -59,6 +67,13 @@ def read(z,bias,mode,retention=None,channel_cost=None,delayed=False):
         phi,theta=mx.zeros_like(phi),mx.zeros_like(theta)
     a=mx.concatenate([q*mx.cos(phi),q*mx.sin(phi)],-1)
     b=mx.concatenate([k*mx.cos(theta),k*mx.sin(theta)],-1)
+    if variant=="residual":
+        # One correction using the strictly earlier, uncorrected writes.
+        prior=mx.tril(a@b.swapaxes(-1,-2),-1)
+        v=v-.25*(prior@v)
+    if trace is not None:
+        kernel=mx.tril(a@b.swapaxes(-1,-2))
+        trace.append(kernel-.25*(kernel@prior) if variant=="residual" else kernel)
     if mode=="scan":
         result=(a[...,None]*mx.cumsum(b[...,None]*v[:,:,None,:],axis=1)).sum(-2)
     else:
@@ -211,10 +226,14 @@ def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None,local_delta=N
         u=norm(h)
         retention="selective" if "selective" in p else "fixed" if "fixed" in p else None
         src=u@p["src"+s]
+        if "_src_trace" in p:
+            p["_src_trace"].append(src)
         if write_trace is not None:
             d=p["clock"+s].size
             write_trace.append(mx.sigmoid(src[...,d:2*d]))
-        history=read(src,p["clock"+s],mode,retention,p.get("cost"+s),"delayed" in p)
+        variant=next((key for key in ("forget","times","unit","residual") if key in p),None)
+        history=read(src,p["clock"+s],mode,retention,p.get("cost"+s),"delayed" in p,variant,
+                     p.get("_read_trace"))
         prev=mx.pad(u[:,:-1],[(0,0),(1,0),(0,0)])
         if "bilateral" in p or "left" in p:
             scale=p["bilateral"] if "bilateral" in p else p["left"]

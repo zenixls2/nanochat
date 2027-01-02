@@ -37,7 +37,8 @@ def setup(name,base=None):
 
 def check(p,unpack):
     assert sum(a.size for a in p.values())==785104 and all(a.dtype==mx.float32 for a in p.values())
-    assert sum(a.size for k,a in p.items() if k.startswith(("glu","down")))==423936
+    width=p["down0"].shape[0]
+    assert sum(a.size for k,a in p.items() if k.startswith(("glu","down")))==1152*width
     rng=np.random.default_rng(2261)
     w=dict(p)
     for k in ("out","other","extra_out","extra_other"):
@@ -46,29 +47,47 @@ def check(p,unpack):
     x=mx.concatenate([mx.full((1,2),1015,mx.int32),y[:-1]])
     assert mx.all(x[0]==1015).item() and mx.array_equal(x[1:],y[:-1]).item()
     z=unpack(w)
-    clock=z["clock1"].reshape(-1,32) if z["clock1"].ndim==1 else z["clock1"]
+    clock=z["clock1"].reshape(1,-1) if z["clock1"].ndim==1 else z["clock1"]
+    d=clock.size
+    variant=next((k for k in ("forget","times","unit","residual") if k in z),None)
+    assert (d,width)==((48,352) if d==48 else (32,360 if variant=="forget" else 368))
     # Explicit per-head signed kernel independent of the packed phase implementation.
-    t=mx.array(rng.normal(size=(2,64,224)).astype("f"))
-    parts=[mx.split(a,len(clock),-1) for a in mx.split(t,[32,64,96,128],-1)]
+    t=mx.array(rng.normal(size=(2,64,p["src1"].shape[1])).astype("f"))
+    parts=[mx.split(a,len(clock),-1) for a in mx.split(t,[d,2*d,3*d,4*d],-1)]
     truth=[]
     selective="selective" in z
-    for c,(q,k,d,o,v) in zip(clock,zip(*parts)):
+    for j,(c,(q,k,d,o,v)) in enumerate(zip(clock,zip(*parts))):
+        if variant=="times":
+            c=c+j-2
+        if variant=="unit":
+            q=q/mx.sqrt((q*q).mean(-1,keepdims=True)+1e-5)
         k=mx.sigmoid(k)
+        f=k
+        if variant=="forget":
+            f=mx.sigmoid(v[...,24:])
+            v=v[...,:24]
         angle=mx.cumsum(3.12*mx.sigmoid(d+c),1)
         if selective:
-            state=mx.zeros((2,8,2,24))
+            state=mx.zeros((2,len(c),2,24))
+            raw=state
             # Only past writes decay. The stabilizing 1 is added at read time.
-            energy=mx.zeros((2,8))
+            energy=mx.zeros((2,len(c)))
             rows=[]
             for i in range(64):
-                r=mx.exp(-.5*k[:,i]**4)
+                r=mx.exp(-.5*f[:,i]**4)
                 energy=energy*r*r+k[:,i]**2
                 a=angle[:,i]
                 basis=mx.stack([mx.cos(a),mx.sin(a)],-1)
-                state=r[...,None,None]*state+(k[:,i,:,None]*basis)[...,None]*v[:,i,None,None,:]
                 b=a+np.pi*mx.tanh(o[:,i])
                 query=mx.softmax(q[:,i],-1)/mx.sqrt(1+energy)
                 vec=query[...,None]*mx.stack([mx.cos(b),mx.sin(b)],-1)
+                val=v[:,i]
+                write=(k[:,i,:,None]*basis)[...,None]
+                if variant=="residual":
+                    raw=r[...,None,None]*raw
+                    val=val-.25*(vec[...,None]*raw).sum((1,2))
+                    raw=raw+write*v[:,i,None,None,:]
+                state=r[...,None,None]*state+write*val[:,None,None,:]
                 rows.append((vec[...,None]*state).sum((1,2)))
             truth.append(mx.stack(rows,1))
             continue
@@ -77,10 +96,10 @@ def check(p,unpack):
         truth.append(mx.tril((q[:,:,None,:]*k[:,None,:,:]*mx.cos(delta)).sum(-1))@v)
     def close(a,b,atol=1e-5,rtol=1e-4):
         np.testing.assert_allclose(np.asarray(a),np.asarray(b),atol=atol,rtol=rtol)
-    actual=read(t,z["clock1"],"phase","selective" if selective else None)
+    actual=read(t,z["clock1"],"phase","selective" if selective else None,variant=variant)
     close(actual,mx.concatenate(truth,-1),3e-5)
     if selective:
-        assert mx.abs(actual-read(t,z["clock1"],"phase")).max().item()>.01
+        assert mx.abs(actual-read(t,z["clock1"],"phase",variant=variant)).max().item()>.01
         print("PASS selective recurrence, squared retention energy, intervention",flush=True)
     run=mx.compile(predict)
     pr=run(z,x)
@@ -98,7 +117,7 @@ def check(p,unpack):
         close(g[k],h[k],3e-5,3e-3)
         assert 0<mx.abs(g[k]).max().item()<float("inf"),k
     assert mx.max(mx.abs(pr-run(dict(z,read1=mx.zeros_like(z["read1"])),x))).item()>1e-7
-    print("PASS 785104 FP32 FFN 423936 M32 V96 heads",len(clock),"direct phase, scan, causal, shifted CE gradients and read intervention",flush=True)
+    print("PASS 785104 FP32 FFN",1152*width,"M",clock.size,"V96 heads",len(clock),variant,"direct phase, scan, causal, shifted CE gradients and read intervention",flush=True)
 
 
 if __name__=="__main__":

@@ -18,9 +18,11 @@ def digest(path):
         return hashlib.file_digest(f,"sha256").hexdigest()
 
 
-def base():
+def base(seed=107):
     # cfn131.initial + cfn212 free96, without importing the research runners.
-    p={k:mx.array(np.array(v,copy=True)) for k,v in expand(initial("xor8"),"xor8").items()}
+    class Seed(str):
+        init_seed=seed
+    p={k:mx.array(np.array(v,copy=True)) for k,v in expand(initial(Seed("xor8")),"xor8").items()}
     extra=np.random.default_rng(212).normal(0,.1,(1024,56)).astype("f")
     p.update(extra_decoder=mx.array(extra),extra_out=mx.zeros((96,56)),extra_other=mx.zeros((96,56)))
     def decode(w):

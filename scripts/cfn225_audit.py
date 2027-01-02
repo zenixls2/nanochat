@@ -53,7 +53,12 @@ def main(data,pin,name="r225",second=None):
         fn=model.predict
     else:
         from scripts import cfn226
-        template,decode=cfn226.setup("r228" if name=="r228rss" else name)
+        if name in ("r236a","r236c"):
+            from scripts.cfn229 import build
+            seed=107 if name=="r236a" else 202
+            template,decode=build(233,seed)
+        else:
+            template,decode=cfn226.setup("r228" if name=="r228rss" else name)
         cfn226.check(template,decode)
         fn=baseline
     p=load(data,name,pin,template)
@@ -103,13 +108,19 @@ def main(data,pin,name="r225",second=None):
         print(name,"minus",label)
         report(a-z,lengths)
     if second:
-        control={"r227":"r226","r228":"r227","r228rss":"r228"}[name]
-        template,decode=cfn226.setup(control)
+        control={"r227":"r226","r228":"r227","r228rss":"r228","r236a":"r228rss","r236c":"r236b"}[name]
+        if name in ("r236a","r236c"):
+            template,decode=build(228,seed)
+        else:
+            template,decode=cfn226.setup(control)
         cfn226.check(template,decode)
-        single=measure(baseline,decode(load(data,control,second,template)))
+        orig=load(data,control,second,template)
+        recovered=ex.unpack(ex.archive(orig))
+        assert all(mx.array_equal(v.view(mx.uint32),recovered[k].view(mx.uint32)).item() for k,v in orig.items())
+        single=measure(baseline,decode(recovered),decode(orig))
         print(name,"minus",control,"control BPB",single.sum()/262007)
         report(a-single,lengths)
-        if name=="r228rss":
+        if name in ("r228rss","r236a","r236c"):
             from FalconCompare import run as falcon
             path=falcon.OUT/"exits.npz"
             assert model.digest(path)=="59d0644f864cd3d38dabb3e81fc9432e52826965ab2d30d939da866257ffe271"
@@ -117,9 +128,9 @@ def main(data,pin,name="r225",second=None):
             falcon.check(f)
             ref=measure(lambda w,x:mx.softmax(falcon.logits(w,x),-1),f)
             assert abs(ref.sum()/262007-1.8607121158799014)<2e-6
-            print("R228 original minus Falcon Mini")
+            print(control,"minus Falcon Mini")
             report(single-ref,lengths)
-            print("R228 RSS minus Falcon Mini")
+            print(name,"minus Falcon Mini")
             report(a-ref,lengths)
 
 
