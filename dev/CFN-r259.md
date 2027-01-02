@@ -168,3 +168,23 @@ time. For uncorrelated increments the combined RMS is approximately
 post-phase vector and the original input projection. Intervene on the
 last lag matrix and require position zero unchanged and later rows
 affected, in addition to the usual causal cuts and scan comparisons.
+
+R267 endpoint `3f0f5e8183975c19263c2eee6576469c8d0658aba15153f1c6f04e9f9f49f559`.
+698.657 s, 140,704 targets/s, RSS 109.9 MiB, MLX peak 399.16 MiB.
+CFNL2 2,634,420 bytes, bitwise equality of weights and all 106,168,320
+probabilities. BPB 1.843967128, +0.005403 vs R262 (95% 0.001297–0.009738),
++0.011733 vs Gemma (0.007697–0.015745). Full Gemma/CFN 1216/1628
+tok/s, paired 1.334 (1.316–1.342), tiled 1311/2003, 1.519
+(1.511–1.527), 60/60 each. Maximum CFN TV 6.16e-6, zero top-1
+changes. Retain the joint residual.
+
+## R268 six heads
+
+Regroup the same R262 projections and tiled clock biases into six
+groups of eight phase coordinates and sixteen value coordinates.
+This produces six independently weighted history kernels per layer.
+The two matrix products still use 96 real sine/cosine components and
+96 value components in total, but the triangular scores take 50% more
+space. The per-head softmax now competes over eight channels. Compare
+to an explicit signed recurrence, reconstruct from six traced kernels,
+and require regrouping back to four heads to change the read.

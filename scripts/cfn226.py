@@ -71,7 +71,7 @@ def check(p,unpack):
             v=v[...,:24]
         angle=mx.cumsum(3.12*mx.sigmoid(d+c),1)
         if selective:
-            state=mx.zeros((2,len(c),2,24))
+            state=mx.zeros((2,len(c),2,v.shape[-1]))
             raw=state
             # Only past writes decay. The stabilizing 1 is added at read time.
             energy=mx.zeros((2,len(c)))
@@ -111,6 +111,13 @@ def check(p,unpack):
         np.testing.assert_allclose(np.asarray(a),np.asarray(b),atol=atol,rtol=rtol)
     actual=read(t,z["clock1"],"phase","selective" if selective else None,variant=variant)
     close(actual,mx.concatenate(truth,-1),3e-5)
+    if clock.shape==(6,8):
+        assert selective and variant is None and v.shape[-1]==16
+        assert mx.abs(actual-read(t,clock.reshape(4,12),"phase","selective")).max().item()>.01
+        trace=[]
+        read(t,clock,"phase","selective",trace=trace)
+        values=mx.stack(parts[-1],1).reshape(12,64,16)
+        close(actual,(trace[0]@values).reshape(2,6,64,16).swapaxes(1,2).reshape(2,64,96),3e-5)
     if variant in ("orthogonal","residual","unit","centered","content"):
         assert mx.abs(actual-read(t,z["clock1"],"phase","selective")).max().item()>1e-4
         trace=[]

@@ -16,6 +16,14 @@ priority={240:"residual",241:"orthogonal",239:"unit",259:"content",
 
 
 def build(n,seed=107):
+    if n==268:
+        p,base_decode=build(262,seed)
+        def six(w):
+            z=base_decode(w)
+            for s in "123":
+                z["clock"+s]=z["clock"+s].reshape(6,8)
+            return z
+        return p,six
     if n==267:
         p,base_decode=build(262,seed)
         return p,lambda w:dict(base_decode(w),serial_lag=mx.array(1.))
@@ -122,6 +130,7 @@ if __name__=="__main__":
     jobs.update(r240=(240,107),r239=(239,107),r259=(259,107),r262=(262,107))
     jobs["r265"]=(265,107)
     jobs["r267"]=(267,107)
+    jobs["r268"]=(268,107)
     if out.name in jobs:
         n,seed=jobs[out.name]
         p,decode=build(n,seed)
