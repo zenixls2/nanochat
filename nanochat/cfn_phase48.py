@@ -1,12 +1,13 @@
-"""Forward-only selective Field prefix for the R233 layout."""
+"""Selective Field prefix and first-order adjoint for the R233 layout."""
 from functools import cache
 import mlx.core as mx
 
 
 @cache
-def kernel():
-    return mx.fast.metal_kernel(name="cfn_selective48",input_names=["z","clock"],
-        output_names=["scale","key","theta"],source="""
+def kernel(training=False):
+    return mx.fast.metal_kernel(name="cfn_selective48_train" if training else "cfn_selective48",
+        input_names=["z","clock"],
+        output_names=["scale","key","theta"]+(["factor"] if training else []),source="""
         uint i=thread_position_in_grid.x, j=i%48, row=i/48;
         float angle=0.f, cost=0.f, energy=0.f;
         for(uint t=0;t<64;t++){
@@ -19,17 +20,70 @@ def kernel():
             theta[b]=angle;
             key[b]=w;
             scale[b]=rsqrt(exp(2.f*c)+energy);
+        """+("factor[b]=exp(c);" if training else "")+"""
         }
         """)
 
 
-def fused(z,clock,start=0,end=64):
+@cache
+def backward():
+    return mx.fast.metal_kernel(name="cfn_selective48_reverse",
+        input_names=["z","clock","scale","key","factor","gs","gw","gt","gf"],
+        output_names=["dz","dc"],source="""
+        uint i=thread_position_in_grid.x, j=i%48, row=i/48;
+        float de=0.f, cost=0.f, angle=0.f, bias=0.f;
+        for(int t=63;t>=0;t--){
+            uint a=(row*64+t)*288+j, b=(row*64+t)*48+j;
+            float k=1.f/(1.f+exp(-z[a+48]));
+            float u=1.f/(1.f+exp(-(z[a+96]+clock[j])));
+            float s=scale[b], f=factor[b], w=key[b];
+            float dh=-.5f*gs[b]*s*s*s;
+            de+=dh;
+            float dw=gw[b]+2.f*de*w;
+            cost+=dw*w+2.f*dh*f*f+gf[b]*f;
+            angle+=gt[b];
+            float dt=3.12f*angle*u*(1.f-u);
+            bias+=dt;
+            dz[a]=0.f;
+            dz[a+48]=(dw*f+2.f*k*k*k*cost)*k*(1.f-k);
+            dz[a+96]=dt;
+            dz[a+144]=0.f;
+            dz[a+192]=0.f;
+            dz[a+240]=0.f;
+        }
+        dc[i]=bias;
+        """)
+
+
+@mx.custom_function
+def prefix(z,clock):
+    n=len(z)
+    assert n and z.shape==(n,64,288) and clock.shape==(4,12)
+    assert z.dtype==clock.dtype==mx.float32
+    return tuple(kernel(True)(inputs=[z,clock],grid=(48*n,1,1),threadgroup=(48,1,1),
+                 output_shapes=[(n,64,48)]*4,output_dtypes=[mx.float32]*4))
+
+
+@prefix.vjp
+def adjoint(inputs,grads,outputs):
+    z,clock=inputs
+    n=len(z)
+    s,w,_,f=outputs
+    dz,dc=backward()(inputs=[z,clock,s,w,f,*grads],grid=(48*n,1,1),threadgroup=(48,1,1),
+                     output_shapes=[z.shape,(n,4,12)],output_dtypes=[mx.float32]*2)
+    return dz,dc.sum(0)
+
+
+def fused(z,clock,start=0,end=64,*,training=False):
     assert 0<=start<end<=64
     n=len(z)
     assert z.shape==(n,64,288) and clock.shape==(4,12)
     assert z.dtype==clock.dtype==mx.float32
-    scale,k,t=kernel()(inputs=[z,clock],grid=(48*n,1,1),threadgroup=(48,1,1),
-                       output_shapes=[(n,64,48)]*3,output_dtypes=[mx.float32]*3)
+    if training:
+        scale,k,t,_=prefix(z,clock)
+    else:
+        scale,k,t=kernel()(inputs=[z,clock],grid=(48*n,1,1),threadgroup=(48,1,1),
+                           output_shapes=[(n,64,48)]*3,output_dtypes=[mx.float32]*3)
     def split(x):
         return x.reshape(n,64,4,-1).swapaxes(1,2)
     q,_,_,o,v=mx.split(z,[48,96,144,192],-1)

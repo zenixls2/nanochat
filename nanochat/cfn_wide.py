@@ -71,6 +71,9 @@ def read(z,bias,mode,retention=None,channel_cost=None,delayed=False,variant=None
         prev=previous(v)
         coeff=(prev*v).sum(-1)/mx.maximum((prev*prev).sum(-1),1e-8)
         v=v-prev*coeff[...,None]
+    if variant=="centered":
+        mean_map=mx.tril(mx.ones((t,t)),k=-1)/mx.maximum(mx.arange(t)[:,None],1)
+        v=v-.5*(mean_map@v)
     if variant=="residual":
         # One correction using the strictly earlier, uncorrected writes.
         prior=mx.tril(a@b.swapaxes(-1,-2),-1)
@@ -79,6 +82,8 @@ def read(z,bias,mode,retention=None,channel_cost=None,delayed=False,variant=None
         kernel=mx.tril(a@b.swapaxes(-1,-2))
         if variant=="orthogonal":
             kernel=kernel-mx.pad(kernel[:,:,1:]*coeff[:,None,1:],[(0,0),(0,0),(0,1)])
+        if variant=="centered":
+            kernel=kernel-.5*(kernel@mean_map)
         trace.append(kernel-.25*(kernel@prior) if variant=="residual" else kernel)
     if mode=="scan":
         result=(a[...,None]*mx.cumsum(b[...,None]*v[:,:,None,:],axis=1)).sum(-2)
@@ -238,11 +243,11 @@ def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None,local_delta=N
         if write_trace is not None:
             d=p["clock"+s].size
             write_trace.append(mx.sigmoid(src[...,d:2*d]))
-        variant=next((key for key in ("forget","times","unit","residual","orthogonal") if key in p),None)
-        if mode=="fused48":
+        variant=next((key for key in ("forget","times","unit","residual","orthogonal","centered") if key in p),None)
+        if mode in ("fused48","train48"):
             from .cfn_phase48 import fused
             assert retention=="selective" and variant is None and "delayed" not in p and "cost"+s not in p
-            history=fused(src,p["clock"+s])
+            history=fused(src,p["clock"+s],training=mode=="train48")
         else:
             history=read(src,p["clock"+s],mode,retention,p.get("cost"+s),"delayed" in p,variant,
                          p.get("_read_trace"))

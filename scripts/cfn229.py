@@ -51,10 +51,10 @@ def build(n,seed=107):
     return p,decode
 
 
-def screen(n,cache,factory=build):
+def screen(n,cache,factory=build,opt=optimizer):
     p,decode=factory(n)
     check(p,decode)
-    update,_,_=optimizer(p)
+    update,_,_=opt(p)
     def loss(w,x,y):
         return objective(decode(w),x,y)
     @mx.compile

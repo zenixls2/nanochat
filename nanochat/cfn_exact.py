@@ -206,7 +206,7 @@ def greedy(p,prefix,count,width=16):
     return x[:len(prefix)+count].tolist()
 
 
-def optimizer(template):
+def optimizer(template,lr_scale=None):
     """Use contiguous Adam state while differentiating the original split layout."""
     keys=tuple(template)
     cuts=np.cumsum([template[k].size for k in keys])[:-1].tolist()
@@ -216,7 +216,10 @@ def optimizer(template):
         return {k:a.reshape(template[k].shape) for k,a in zip(keys,mx.split(t,cuts))}
     @mx.compile
     def step(p,m,v,g,lr,c1,c2):
-        new,first,second=adam_update({"q":flat(p)},{"q":m},{"q":v},{"q":flat(g)},rate(lr,True),c1,c2)
+        step_size=rate(lr,True)
+        if lr_scale is not None:
+            step_size=step_size*lr_scale
+        new,first,second=adam_update({"q":flat(p)},{"q":m},{"q":v},{"q":flat(g)},step_size,c1,c2)
         return view(new["q"]),first["q"],second["q"]
     return step,flat,view
 
@@ -262,8 +265,8 @@ def biased_adjoint(inputs,grads,outputs):
     return dz,dz.sum(-2),mx.zeros_like(inputs[2])
 
 
-def objective(p,x,y):
-    ab,z,bias=heads(p,x,split_bias=True)
+def objective(p,x,y,mode="phase"):
+    ab,z,bias=heads(p,x,mode,split_bias=True)
     ll=biased(z,bias,y.T)[0]
     r=switch(mx.concatenate([ab,ll],-1))[0]
     return -mx.logaddexp(mx.log(1-r)+ll[...,0],mx.log(r)+ll[...,1]).mean()
