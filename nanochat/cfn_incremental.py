@@ -39,7 +39,7 @@ def step(p,ids,state):
     a,b=mx.split(.0001+.9998*mx.sigmoid(f@p["route"]),2,-1)
     post=mx.sigmoid(mx.take_along_axis(log_odds,ids[:,None],-1))
     r=(1-post)*a+post*(1-b)
-    z=mx.stack([local@p["out"],f@p["other"]],1)@p["E"].T+p["gate"][ids%16][:,None,:]
+    z=mx.stack([local@p["out"],f@p["other"]],1)@p.get("decoder",p["E"]).T+p["gate"][ids%16][:,None,:]
     logs=z-mx.logsumexp(z,-1,keepdims=True)
     # Store possible posterior logits; only the next observed input selects one.
     odds=(mx.log(r)-mx.log1p(-r))+(logs[:,1]-logs[:,0])

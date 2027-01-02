@@ -185,7 +185,7 @@ def feed(p,h,s,u):
     return ffn(p,h,s)
 
 
-def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None,local_delta=None,hidden_trace=None,ffn_delta=None):
+def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None,local_delta=None,hidden_trace=None,ffn_delta=None,split_bias=False):
     h=p["E"][x.T]
     if embedding_delta is not None:
         h=h+embedding_delta
@@ -237,6 +237,8 @@ def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None,local_delta=N
         bias=(pooled@p["local_gate"])@p["gate"]
     else:
         bias=p["gate"][x.T%16]
+    if split_bias:
+        return ab,z,bias
     return ab,z+bias[...,None,:]
 
 
