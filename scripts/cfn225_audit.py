@@ -43,6 +43,56 @@ def gemma(p,x):
     return mx.softmax(30*mx.tanh((rms(h,p["final"])@p["E"].T)/30),-1)
 
 
+def paired_decode(data,cf,g):
+    from time import perf_counter
+    from scripts.cfn_quality import prompts,restore
+    tok=restore(data/"r95full/bpe.json")
+    prefixes=[[1015]+tok.encode(q) for q in prompts]
+    assert len(prefixes)==7 and max(map(len,prefixes))+24<=64
+    def runner(fn,w):
+        @mx.compile
+        def step(p,x,i):
+            pred=fn(p,x[:,None])[0,i-1].argmax().astype(mx.int32)
+            return mx.where(mx.arange(64)==i,pred,x)
+        def generate(prefix):
+            x=mx.array(prefix+[0]*(64-len(prefix)),mx.int32)
+            for i in range(len(prefix),len(prefix)+24):
+                x=step(w,x,mx.array(i,mx.int32))
+            return x.tolist()
+        verify=mx.compile(fn)
+        expected=[]
+        for prefix in prefixes:
+            seq=generate(prefix)
+            assert seq[:len(prefix)]==prefix
+            x=mx.array(seq,mx.int32)[:,None]
+            q=verify(w,x)[0]
+            start=len(prefix)
+            assert q[start-1:start+23].argmax(-1).tolist()==seq[start:start+24]
+            clipped=fn(w,x[:start])[0,-1]
+            assert mx.abs(clipped-q[start-1]).max().item()<1e-4
+            expected.append(seq)
+        return generate,expected
+    methods=[runner(gemma,g),runner(baseline,cf)]
+    times=[]
+    for i in range(-4,60):
+        j=i%7
+        pair=[0.,0.]
+        for k in (i%2,1-i%2):
+            generate,expected=methods[k]
+            start=perf_counter()
+            out=generate(prefixes[j])
+            pair[k]=perf_counter()-start
+            assert out==expected[j]
+        if i>=0:
+            times.append(pair)
+    t=np.asarray(times)
+    ratio=t[:,0]/t[:,1]
+    idx=np.random.default_rng(259).integers(60,size=(10000,60))
+    print("PASS greedy replay + cropped prefix; no cache Gemma/CFN tok/s",np.median(24/t,axis=0),
+          "paired speedup",np.median(ratio),"95%",np.quantile(np.median(ratio[idx],1),[.025,.975]),
+          "wins",sum(ratio>1),flush=True)
+
+
 def main(data,pin,name="r225",second=None):
     torch.set_num_threads(4)
     mx.set_cache_limit(48<<20)
@@ -53,7 +103,7 @@ def main(data,pin,name="r225",second=None):
         fn=model.predict
     else:
         from scripts import cfn226
-        if name in ("r239","r240"):
+        if name in ("r239","r240","r259"):
             from scripts.cfn229 import build
             template,decode=build(int(name[1:]))
         elif name in ("r236a","r236c"):
@@ -93,6 +143,7 @@ def main(data,pin,name="r225",second=None):
         rows=[]
         for batch in val.split(32):
             x,_,y=model.shifted(batch)
+            assert mx.all(x[0]==1015).item() and mx.array_equal(x[1:],y[:-1]).item()
             q=run(weights,x)
             if original is not None:
                 assert mx.array_equal(q.view(mx.uint32),run(original,x).view(mx.uint32)).item()
@@ -110,9 +161,12 @@ def main(data,pin,name="r225",second=None):
     for label,z in (("R224",b),("Gemma",c)):
         print(name,"minus",label)
         report(a-z,lengths)
+    if name=="r259":
+        assert second
+        paired_decode(data,decode(restored),g)
     if second:
         control={"r227":"r226","r228":"r227","r228rss":"r228","r236a":"r228rss","r236c":"r236b",
-                 "r239":"r236a","r240":"r236a"}[name]
+                 "r239":"r236a","r240":"r236a","r259":"r236a"}[name]
         if control=="r236a":
             template,decode=build(233)
         elif name in ("r236a","r236c"):

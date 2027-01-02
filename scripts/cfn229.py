@@ -11,7 +11,7 @@ from nanochat.cfn_wide import heads,predict
 
 
 arms={228:None,229:"forget",230:"times",231:"residual",233:None,234:"unit"}
-priority={240:"residual",241:"orthogonal",239:"unit"}
+priority={240:"residual",241:"orthogonal",239:"unit",259:"content"}
 
 
 def build(n,seed=107):
@@ -103,7 +103,7 @@ if __name__=="__main__":
     assert digest(cache)=="46c671ffff67150ffd3b72324bc4ad1c578c78beb610ac5d06a0a4579ce0cf8d"
     assert digest(data/"r95full/bpe.json")=="00e572305f4db24ffbda6362563829b522dc7db7d40b54eba7dab8d2aabc71c0"
     jobs={"r236a":(233,107),"r236b":(228,202),"r236c":(233,202)}
-    jobs.update(r240=(240,107),r239=(239,107))
+    jobs.update(r240=(240,107),r239=(239,107),r259=(259,107))
     if out.name in jobs:
         n,seed=jobs[out.name]
         p,decode=build(n,seed)
@@ -116,10 +116,10 @@ if __name__=="__main__":
         fit(out,p,lambda w,x,y:objective(decode(w),x,y),batches(cache))
         sys.exit(0)
     assert out.name in ("r229screen","r240screen")
-    order=arms if out.name=="r229screen" else (233,*priority)
+    order=arms if out.name=="r229screen" else (233,240,241,239)
     if out.name=="r240screen":
         ref=build(233)[0]
-        for n in priority:
+        for n in order[1:]:
             raw=build(n)[0]
             assert raw.keys()==ref.keys() and all(mx.array_equal(raw[k],v).item() for k,v in ref.items())
         print("PASS matched R233 initialization",flush=True)

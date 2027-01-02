@@ -40,6 +40,12 @@ def read(z,bias,mode,retention=None,channel_cost=None,delayed=False,variant=None
         bias=bias+mx.tile(mx.array([-2.,-1.,0.,1.]),b)[:,None,None]
     if variant=="unit":
         q=q*mx.rsqrt(mx.mean(q*q,-1,keepdims=True)+1e-5)
+    if variant=="content":
+        def rms(x):
+            return x*mx.rsqrt(mx.mean(x*x,-1,keepdims=True)+1e-5)
+        scores=rms(q)@rms(k).swapaxes(-1,-2)
+        causal=mx.arange(t)[:,None]>=mx.arange(t)
+        content=mx.softmax(mx.where(causal,scores,-float("inf")),-1)*.5
     k=mx.sigmoid(k)
     def previous(a):
         return mx.concatenate([mx.zeros_like(a[:,:1]),a[:,:-1]],axis=1)
@@ -80,6 +86,8 @@ def read(z,bias,mode,retention=None,channel_cost=None,delayed=False,variant=None
         v=v-.25*(prior@v)
     if trace is not None:
         kernel=mx.tril(a@b.swapaxes(-1,-2))
+        if variant=="content":
+            kernel=kernel+content
         if variant=="orthogonal":
             kernel=kernel-mx.pad(kernel[:,:,1:]*coeff[:,None,1:],[(0,0),(0,0),(0,1)])
         if variant=="centered":
@@ -87,6 +95,10 @@ def read(z,bias,mode,retention=None,channel_cost=None,delayed=False,variant=None
         trace.append(kernel-.25*(kernel@prior) if variant=="residual" else kernel)
     if mode=="scan":
         result=(a[...,None]*mx.cumsum(b[...,None]*v[:,:,None,:],axis=1)).sum(-2)
+        if variant=="content":
+            result=result+content@v
+    elif variant=="content":
+        result=(mx.tril(a@b.swapaxes(-1,-2))+content)@v
     else:
         result=mx.tril(a@b.swapaxes(-1,-2))@v
     if bias.ndim==3:
@@ -257,7 +269,7 @@ def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None,local_delta=N
         if write_trace is not None:
             d=p["clock"+s].size
             write_trace.append(mx.sigmoid(src[...,d:2*d]))
-        variant=next((key for key in ("forget","times","unit","residual","orthogonal","centered") if key in p),None)
+        variant=next((key for key in ("forget","times","unit","residual","orthogonal","centered","content") if key in p),None)
         if mode in ("fused48","train48","local48"):
             from .cfn_phase48 import fused
             from .cfn_local48 import local as local_read

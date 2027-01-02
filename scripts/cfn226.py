@@ -49,7 +49,7 @@ def check(p,unpack):
     z=unpack(w)
     clock=z["clock1"].reshape(1,-1) if z["clock1"].ndim==1 else z["clock1"]
     d=clock.size
-    variant=next((k for k in ("forget","times","unit","residual","orthogonal","centered") if k in z),None)
+    variant=next((k for k in ("forget","times","unit","residual","orthogonal","centered","content") if k in z),None)
     assert (d,width)==((48,352) if d==48 else (32,360 if variant=="forget" else 368))
     # Explicit per-head signed kernel independent of the packed phase implementation.
     t=mx.array(rng.normal(size=(2,64,p["src1"].shape[1])).astype("f"))
@@ -61,6 +61,9 @@ def check(p,unpack):
             c=c+j-2
         if variant=="unit":
             q=q/mx.sqrt((q*q).mean(-1,keepdims=True)+1e-5)
+        if variant=="content":
+            cq=q/mx.sqrt((q*q).mean(-1,keepdims=True)+1e-5)
+            ck=k/mx.sqrt((k*k).mean(-1,keepdims=True)+1e-5)
         k=mx.sigmoid(k)
         f=k
         if variant=="forget":
@@ -96,6 +99,9 @@ def check(p,unpack):
                     raw=raw+write*v[:,i,None,None,:]
                 state=r[...,None,None]*state+write*val[:,None,None,:]
                 rows.append((vec[...,None]*state).sum((1,2)))
+                if variant=="content":
+                    logits=(cq[:,i:i+1]*ck[:,:i+1]).sum(-1)
+                    rows[-1]=rows[-1]+.5*(mx.softmax(logits,-1)[...,None]*v[:,:i+1]).sum(1)
             truth.append(mx.stack(rows,1))
             continue
         delta=(angle+np.pi*mx.tanh(o))[:,:,None,:]-angle[:,None,:,:]
@@ -105,7 +111,7 @@ def check(p,unpack):
         np.testing.assert_allclose(np.asarray(a),np.asarray(b),atol=atol,rtol=rtol)
     actual=read(t,z["clock1"],"phase","selective" if selective else None,variant=variant)
     close(actual,mx.concatenate(truth,-1),3e-5)
-    if variant in ("orthogonal","residual","unit","centered"):
+    if variant in ("orthogonal","residual","unit","centered","content"):
         assert mx.abs(actual-read(t,z["clock1"],"phase","selective")).max().item()>1e-4
         trace=[]
         read(t,z["clock1"],"phase","selective",variant=variant,trace=trace)
