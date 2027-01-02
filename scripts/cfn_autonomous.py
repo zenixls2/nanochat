@@ -32,7 +32,7 @@ def verify():
     print("PASS autonomous FP64 moment, damping and update checks",flush=True)
 
 
-def run(cache,auto,swap,observe=None):
+def run(cache,auto,swap,observe=None,adjust=None):
     p,decode=build(233,107)
     unpack=lambda w:dict(decode(w),ordered_lookup=mx.array(1.))
     update,flat,view=optimizer(p)
@@ -66,6 +66,9 @@ def run(cache,auto,swap,observe=None):
             args=() if auto else tuple(map(mx.array,(schedule(i),1-.9**i,1-.999**i)))
             prev=p
             p,m,v,l,s=step(p,m,v,x,y,*args)
+            if adjust is not None:
+                assert auto
+                p,s=adjust(distribution,prev,p,x[:,:4])
             peak=mx.maximum(peak,s)
             mx.async_eval(p,m,v,l,peak)
             if observe is not None and i%16==0:
