@@ -122,6 +122,11 @@ def check(p,unpack):
         print("PASS selective recurrence, squared retention energy, intervention",flush=True)
     run=mx.compile(predict)
     pr=run(z,x)
+    for key in ("branch_norm","phase_norm"):
+        if key in z:
+            plain={k:v for k,v in z.items() if k!=key}
+            assert mx.abs(pr-run(plain,x)).max().item()>1e-6
+            print("PASS normalization intervention",key,flush=True)
     close(pr.sum(-1),mx.ones_like(pr[...,0]))
     close(pr,predict(z,x,"scan"))
     for cut in (1,7,16,33,63):

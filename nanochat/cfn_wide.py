@@ -249,7 +249,8 @@ def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None,local_delta=N
     for i in range(5):
         h=h+w[:,i:i+len(x)]*p["near"][i]
     if hidden_trace is None:
-        h=h+feed(p,h,"0",n)
+        delta=feed(p,h,"0",n)
+        h=h+(.35*norm(delta) if "branch_norm" in p else delta)
     else:
         from .srn_metal import glu
         hidden=glu(norm(h)@p["glu0"])
@@ -288,8 +289,12 @@ def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None,local_delta=N
             out=(history@p["read"+s])*b if "bilateral" in p else (history*b)@p["read"+s]
         else:
             out=history@p["read"+s]
-        h=h+prev@p["lag"+s]+out
-        h=h+feed(p,h,s,u)
+        if "phase_norm" in p:
+            out=.35*norm(out)
+        lag=prev@p["lag"+s]
+        h=h+.35*norm(lag+out) if "branch_norm" in p else h+lag+out
+        delta=feed(p,h,s,u)
+        h=h+(.35*norm(delta) if "branch_norm" in p else delta)
         if ffn_delta is not None:
             h=h+ffn_delta[int(s)]
     f=norm(h)

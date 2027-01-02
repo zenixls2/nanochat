@@ -146,7 +146,8 @@ def block_ffn(p,h,s):
     m=h.shape[1]
     if m<64 and h.shape[0]<32:
         a=mx.pad(a,[(0,0),(0,64-m),(0,0)])
-    return (a@p["down"+s])[:,:m]
+    delta=(a@p["down"+s])[:,:m]
+    return .35*norm(delta) if "branch_norm" in p else delta
 
 
 def tile(p,x,state,start,end,short=True):
@@ -167,10 +168,12 @@ def tile(p,x,state,start,end,short=True):
         prev=mx.pad(all_u[:,:-1],[(0,0),(1,0),(0,0)])[:,start:end]
         if "fused48" in p:
             from .cfn_phase48 import fused
-            y=fused(src,p["clock"+s],start,end)
+            y=fused(src,p["clock"+s],start,end,content="content" in p)
         else:
             y=field(src,p["clock"+s],start,end) if short else field(src,p["clock"+s],0,64)[:,start:end]
-        h=h+prev@p["lag"+s]+y@p["read"+s]
+        lag=prev@p["lag"+s]
+        out=y@p["read"+s]
+        h=h+.35*norm(lag+out) if "branch_norm" in p else h+lag+out
         h=h+block_ffn(p,h,s)
         u=norm(h)
     ab=replace(6,.0001+.9998*mx.sigmoid(u@p["route"]))

@@ -74,7 +74,7 @@ def adjoint(inputs,grads,outputs):
     return dz,dc.sum(0)
 
 
-def fused(z,clock,start=0,end=64,*,training=False):
+def fused(z,clock,start=0,end=64,*,training=False,content=False):
     assert 0<=start<end<=64
     n=len(z)
     assert z.shape==(n,64,288) and clock.shape==(4,12)
@@ -86,13 +86,22 @@ def fused(z,clock,start=0,end=64,*,training=False):
                            output_shapes=[(n,64,48)]*3,output_dtypes=[mx.float32]*3)
     def split(x):
         return x.reshape(n,64,4,-1).swapaxes(1,2)
-    q,_,_,o,v=mx.split(z,[48,96,144,192],-1)
+    q,raw_k,_,o,v=mx.split(z,[48,96,144,192],-1)
+    if content:
+        def rms(a):
+            return a*mx.rsqrt((a*a).mean(-1,keepdims=True)+1e-5)
+        dots=rms(split(q)[:,:,start:end])@rms(split(raw_k)).swapaxes(-1,-2)
+        mask=mx.arange(start,end)[:,None]>=mx.arange(64)
+        mass=.5*mx.softmax(mx.where(mask,dots,-float("inf")),-1)
     q=mx.softmax(split(q),-1)*split(scale)
     phi=split(t+3.14159265*mx.tanh(o))
     a=mx.concatenate([q*mx.cos(phi),q*mx.sin(phi)],-1)
     b=mx.concatenate([split(k*mx.cos(t)),split(k*mx.sin(t))],-1)
     score=a[:,:,start:end]@b.swapaxes(-1,-2)
-    return (mx.tril(score,k=start)@split(v)).swapaxes(1,2).reshape(n,end-start,96)
+    weights=mx.tril(score,k=start)
+    if content:
+        weights=weights+mass
+    return (weights@split(v)).swapaxes(1,2).reshape(n,end-start,96)
 
 
 def load_r236a(path,bpe):
