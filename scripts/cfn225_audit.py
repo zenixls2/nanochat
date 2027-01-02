@@ -1,0 +1,99 @@
+"""Frozen three-way comparison with the local Gemma4Compare seed107 model."""
+from pathlib import Path
+import math
+import sys
+import mlx.core as mx
+import numpy as np
+import torch
+from scripts import cfn225 as model
+from scripts.cfn107_audit import load
+from scripts.srn_r96_paired import validation, report
+from nanochat import cfn_exact as ex
+from nanochat.cfn_wide import predict as baseline
+
+
+def gemma(p,x):
+    # Independent implementation of Gemma4Compare/run.py for a frozen control.
+    def rms(x,scale=1.):
+        return model.norm(x)*scale
+    t,b=x.shape
+    h=p["E"][x.T]*math.sqrt(96)
+    dist=mx.arange(t)[:,None]-mx.arange(t)
+    for i in range(6):
+        s=str(i)
+        d=16 if i==5 else 8
+        n=d//8 if i==5 else d//2
+        angle=mx.arange(t)[:,None]*mx.exp((-2*math.log(1e6 if i==5 else 1e4)/d)*mx.arange(n))
+        c,sn=mx.cos(angle),mx.sin(angle)
+        def rotate(z):
+            a,r=mx.split(z,2,-1)
+            u,v=a[...,:n],r[...,:n]
+            return mx.concatenate([u*c-v*sn,a[...,n:],v*c+u*sn,r[...,n:]],-1)
+        z=rms(h,p["pre"+s])@p["src"+s]
+        z=z.reshape(b,t,-1,d).transpose(0,2,1,3)
+        q=rotate(rms(z[:,:4],p["q"+s]))
+        k=rotate(rms(z[:,4:6],p["k"+s]))
+        v=rms(z[:,4:] if i==5 else z[:,6:])
+        mask=(dist>=0)&(dist<(64 if i==5 else 16))
+        y=mx.fast.scaled_dot_product_attention(q,k,v,scale=1.,mask=mask)
+        h=h+rms(y.transpose(0,2,1,3).reshape(b,t,4*d)@p["out"+s],p["post"+s])
+        g,u=mx.split(rms(h,p["before"+s])@p["gate_up"+s],2,-1)
+        a=.5*g*(1+mx.tanh(math.sqrt(2/math.pi)*(g+.044715*g*g*g)))
+        h=h+rms((a*u)@p["down"+s],p["after"+s])
+    return mx.softmax(30*mx.tanh((rms(h,p["final"])@p["E"].T)/30),-1)
+
+
+def main(data,pin):
+    torch.set_num_threads(4)
+    mx.set_cache_limit(48<<20)
+    model.check(model.initial())
+    p=load(data,"r225",pin,model.initial())
+    archive=data/"r225/weights.cfnl2"
+    blob=ex.archive(p)
+    if not archive.exists():
+        archive.write_bytes(blob)
+    assert archive.read_bytes()==blob
+    restored=ex.unpack(archive.read_bytes())
+    assert restored.keys()==p.keys()
+    assert all(mx.array_equal(v.view(mx.uint32),restored[k].view(mx.uint32)).item() for k,v in p.items())
+    print("PASS CFNL2",len(blob),model.digest(archive),flush=True)
+    source=data/"r224audit/r212.cfnl2"
+    assert model.digest(source)=="39919d0e2566725aaa2740381f441a64089e74760271c4bdca7c9546c7f26f51"
+    w=ex.load(source)
+    path=data.parents[1]/"Gemma4Compare/seed107/exits.npz"
+    assert model.digest(path)=="92c68f5b216fec2c72afff6228017fc0ddb72a64cda2ae62e1498e9fccfc0624"
+    g=mx.load(str(path))
+    assert sum(v.size for v in g.values())==785104 and all(v.dtype==mx.float32 for v in g.values())
+    val,lengths=validation(data)
+    def measure(fn,weights,original=None):
+        run=mx.compile(fn)
+        x=model.shifted(val[:2])[0]
+        a=run(weights,x)
+        for t in (1,16,31,48,63):
+            alt=mx.concatenate([x[:t],(x[t:]+17)%1015])
+            assert mx.abs(run(weights,alt)[:,:t]-a[:,:t]).max().item()<1e-5
+        assert mx.abs(a-run(dict(weights,E=mx.zeros_like(weights["E"])),x)).max().item()>1e-5
+        rows=[]
+        for batch in val.split(32):
+            x,_,y=model.shifted(batch)
+            q=run(weights,x)
+            if original is not None:
+                assert mx.array_equal(q.view(mx.uint32),run(original,x).view(mx.uint32)).item()
+            assert mx.abs(q.sum(-1)-1).max().item()<1e-5
+            rows.append(np.asarray(-mx.log2(mx.take_along_axis(q,y.T[...,None],-1)[...,0])))
+        bits=np.concatenate(rows).astype(float)
+        assert bits.shape==lengths.shape and np.isfinite(bits).all()
+        return bits
+    a=measure(model.predict,restored,p)
+    b=measure(baseline,w)
+    c=measure(gemma,g)
+    assert abs(b.sum()/262007-1.8558402965244465)<2e-6
+    assert abs(c.sum()/262007-1.832233657)<2e-6
+    print("PASS 106168320 R225 probability bits compared as uint32; BPB R225/R224/Gemma",*[z.sum()/262007 for z in (a,b,c)])
+    for label,z in (("R224",b),("Gemma",c)):
+        print("R225 minus",label)
+        report(a-z,lengths)
+
+
+if __name__=="__main__":
+    main(Path(sys.argv[1]),sys.argv[2])
