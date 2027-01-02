@@ -16,6 +16,18 @@ priority={240:"residual",241:"orthogonal",239:"unit",259:"content",
 
 
 def build(n,seed=107):
+    if n in ("half","double",265):
+        p,base_decode=build(262,seed)
+        gain=.5 if n=="half" else 2.
+        return p,lambda w:dict(base_decode(w),stem_gain=mx.array(gain))
+    if n in ("quarter","one"):
+        p,base_decode=build(262,seed)
+        scale=.25 if n=="quarter" else 1.
+        def coupled(w):
+            z=base_decode(w)
+            z["decoder"]=z["decoder"]+scale*z["E"]
+            return z
+        return p,coupled
     if n in priority:
         p,base_decode=build(233,seed)
         return p,lambda w:dict(base_decode(w),**{priority[n]:mx.array(1.)})
@@ -105,6 +117,7 @@ if __name__=="__main__":
     assert digest(data/"r95full/bpe.json")=="00e572305f4db24ffbda6362563829b522dc7db7d40b54eba7dab8d2aabc71c0"
     jobs={"r236a":(233,107),"r236b":(228,202),"r236c":(233,202)}
     jobs.update(r240=(240,107),r239=(239,107),r259=(259,107),r262=(262,107))
+    jobs["r265"]=(265,107)
     if out.name in jobs:
         n,seed=jobs[out.name]
         p,decode=build(n,seed)
@@ -116,11 +129,25 @@ if __name__=="__main__":
         mx.clear_cache()
         fit(out,p,lambda w,x,y:objective(decode(w),x,y),batches(cache))
         sys.exit(0)
-    assert out.name in ("r229screen","r240screen","r261screen")
+    assert out.name in ("r229screen","r240screen","r261screen","r263screen","r264screen")
     order=arms if out.name=="r229screen" else (233,240,241,239)
     if out.name=="r261screen":
         order=(233,"branches","phase")
-    if out.name in ("r240screen","r261screen"):
+    if out.name=="r263screen":
+        order=(262,"quarter","one")
+        raw,decode=build(262)
+        z=decode(raw)
+        for n,a in zip(order[1:],(.25,1.)):
+            _,transform=build(n)
+            d=transform(raw)
+            assert all(mx.array_equal(v,d[k]).item() for k,v in z.items() if k!="decoder")
+            assert mx.array_equal(d["decoder"],z["decoder"]+a*z["E"]).item()
+            grad=mx.grad(lambda w:transform(w)["decoder"].sum())(raw)
+            assert mx.all(grad["E"]==a).item() and mx.all(grad["decoder"]==1).item()
+        print("PASS decoder coupling and embedding gradients",flush=True)
+    if out.name=="r264screen":
+        order=(262,"half","double")
+    if out.name in ("r240screen","r261screen","r263screen","r264screen"):
         ref=build(233)[0]
         for n in order[1:]:
             raw=build(n)[0]

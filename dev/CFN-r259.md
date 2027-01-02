@@ -85,3 +85,37 @@ All arms started from identical R233 weights. After 4,096 updates the
 next 128 shard-0 batches gave NLL 4.097876 for R233, 4.054684 for all
 seven branches (111 wins), 4.140601 for phase projection alone (14).
 R262 starts fresh from the R233 initialization with all seven normalized.
+
+## R262 locked endpoint
+
+NPZ `e0672e9ba080d68453056b7f224ede17c10f342ea5c00720c69312708d83992b`;
+CFNL2 2,634,399 bytes, all weights and 106,168,320 probabilities bitwise
+equal on restoration. Training: 721.329 s, 136,282 targets/s, RSS 109.3
+MiB, MLX peak 414.46 MiB. BPB 1.838563764; paired differences:
+
+| Control | R262 minus control | 95% paired interval | Blocks won / 45 |
+|---|---:|---:|---:|
+| Gemma | +0.006330 | +0.001500 to +0.010844 | 13 |
+| R233 | −0.007010 | −0.010891 to −0.002899 | 32 |
+| R224 | −0.017277 | −0.021067 to −0.013675 | 40 |
+
+Full Gemma/CFN 1149.72/1595.56 tok/s, paired ratio 1.367
+(1.349–1.410). Tiled 1246.93/2088.87 tok/s, ratio 1.669
+(1.639–1.683). Each won 60/60 for CFN. Max TV 2.865e-6/4.256e-6,
+zero changes of top-1 for both models, all prompt replays passed.
+
+P0: For embedding E and independent decoder D use D' = D + a E.
+At initialization both output maps are zero, preserving predictions.
+The embedding gradient gains a times the decoder gradient. This is an
+invertible reparameterization, with no capacity gain. The sum can be
+formed once after loading. Compare a = 0, 0.25 and 1 on shard 0.
+
+R263 screen NLL: 4.047978, 4.088774 (10/128 wins), 4.152576 (1/128).
+Reject both couplings. R264 varies the gain on the initial local sum,
+before the first FFN. Halving the sum approximately doubles the relative
+size of each bounded residual; doubling the sum has the opposite effect.
+
+R264 screen NLL at gain 1, 0.5, 2: 4.033954, 4.069209 (11/128 wins),
+4.020703 (82/128). R265 uses gain 2 from a fresh initialization.
+The 0.013251 improvement is smaller than the 0.014024 difference between
+the R263 and R264 control runs. Treat the screen as exploratory.

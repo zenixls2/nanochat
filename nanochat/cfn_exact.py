@@ -157,6 +157,8 @@ def tile(p,x,state,start,end,short=True):
             return mx.pad(y,[(0,0),(0,64-end)]+[(0,0)]*(y.ndim-2))
         return mx.concatenate([state[i][:,:start],y,state[i][:,end:]],1)
     h=local(p,x)[:,start:end]
+    if "stem_gain" in p:
+        h=h*p["stem_gain"]
     h=h+block_ffn(p,h,"0")
     first=norm(h)
     u=first

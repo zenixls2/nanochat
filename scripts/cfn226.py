@@ -122,7 +122,7 @@ def check(p,unpack):
         print("PASS selective recurrence, squared retention energy, intervention",flush=True)
     run=mx.compile(predict)
     pr=run(z,x)
-    for key in ("branch_norm","phase_norm"):
+    for key in ("branch_norm","phase_norm","stem_gain"):
         if key in z:
             plain={k:v for k,v in z.items() if k!=key}
             assert mx.abs(pr-run(plain,x)).max().item()>1e-6

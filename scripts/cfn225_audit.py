@@ -103,7 +103,7 @@ def main(data,pin,name="r225",second=None):
         fn=model.predict
     else:
         from scripts import cfn226
-        if name in ("r239","r240","r259","r262"):
+        if name in ("r239","r240","r259","r262","r265"):
             from scripts.cfn229 import build
             template,decode=build(int(name[1:]))
         elif name in ("r236a","r236c"):
@@ -161,13 +161,15 @@ def main(data,pin,name="r225",second=None):
     for label,z in (("R224",b),("Gemma",c)):
         print(name,"minus",label)
         report(a-z,lengths)
-    if name in ("r259","r262"):
+    if name in ("r259","r262","r265"):
         assert second
         paired_decode(data,decode(restored),g)
     if second:
         control={"r227":"r226","r228":"r227","r228rss":"r228","r236a":"r228rss","r236c":"r236b",
-                 "r239":"r236a","r240":"r236a","r259":"r236a","r262":"r236a"}[name]
-        if control=="r236a":
+                 "r239":"r236a","r240":"r236a","r259":"r236a","r262":"r236a","r265":"r262"}[name]
+        if control=="r262":
+            template,decode=build(262)
+        elif control=="r236a":
             template,decode=build(233)
         elif name in ("r236a","r236c"):
             template,decode=build(228,seed)

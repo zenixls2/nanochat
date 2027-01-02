@@ -248,6 +248,8 @@ def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None,local_delta=N
     h=h+w[:,5:-1]@p["lag0"]
     for i in range(5):
         h=h+w[:,i:i+len(x)]*p["near"][i]
+    if "stem_gain" in p:
+        h=h*p["stem_gain"]
     if hidden_trace is None:
         delta=feed(p,h,"0",n)
         h=h+(.35*norm(delta) if "branch_norm" in p else delta)
