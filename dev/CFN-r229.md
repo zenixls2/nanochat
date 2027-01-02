@@ -64,3 +64,32 @@ The 2,635,096-byte CFNL2 archive round-tripped every weight and all
 | R224 | −.010266 | [−.015240,−.005883] | 37 |
 | Falcon Mini | −.015138 | [−.021739,−.010087] | 42 |
 | Gemma Mini | +.013341 | [+.006511,+.018738] | 5 |
+
+## R236, base seed 202
+
+R228 (r236b) took 611.93 s, sampled RSS 109.4 MiB, MLX peak
+361.71 MiB. R233 (r236c) took 644.17 s, sampled RSS 106.6 MiB,
+MLX peak 381.16 MiB. Final NPZ SHA-256 in that order:
+
+```
+c35723d961d92b7721e977488a5d926e8ae2b7cd0ecbf3e686a3f7f0590acce9
+c090757b0ff69c9844c8fd2d5628279bec711d1275cb826e49a20cd08ca58239
+```
+
+Both training runs and the separate reload audit passed fresh integrity
+gates. Both round trips matched every weight and 106,168,320 validation
+probabilities bitwise. R233 CFNL2: 2,635,156 bytes. Audit RSS 443.1 MiB.
+
+| Reference | BPB | R233 (1.852308230) minus reference | Paired 95% interval | Wins / 45 |
+|---|---:|---:|---:|---:|
+| R228 RSS | 1.852693418 | −.000385 | [−.003736,+.003187] | 24 |
+| R224 | 1.855840297 | −.003532 | [−.006955,+.000251] | 31 |
+| Falcon Mini | 1.860712116 | −.008404 | [−.012361,−.004771] | 35 |
+| Gemma Mini | 1.832233657 | +.020075 | [+.015921,+.024094] | 3 |
+
+Mean BPB across the two base seeds: R233 1.848941, R228 1.851698.
+Both paired point estimates favor R233, but both intervals cover zero.
+The gain at positions 49–64 was .007281 and .002510 BPB. This exploratory
+breakdown cannot identify a mechanism. Falcon and Gemma are each one fixed
+checkpoint. The validation split is reused and the block intervals do not
+measure seed variability.
