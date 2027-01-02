@@ -120,7 +120,7 @@ def check(p):
     print("PASS 785104 FP32, 624384 FFN, 5x16 + 1x64, shifted CE, causal cuts, direct phase and filter gradients, zero E",flush=True)
 
 
-def train(data,out):
+def train(data,out,initial=initial,check=check,loss=loss):
     cache=data/"r93control/train.u16"
     assert digest(data/"r95full/bpe.json")=="00e572305f4db24ffbda6362563829b522dc7db7d40b54eba7dab8d2aabc71c0"
     assert digest(cache)=="46c671ffff67150ffd3b72324bc4ad1c578c78beb610ac5d06a0a4579ce0cf8d"

@@ -25,7 +25,8 @@ def initial(seed=104):
 
 
 def read(z,bias,mode,retention=None,channel_cost=None,delayed=False):
-    q,k,dt,offset,v=mx.split(z,[16,32,48,64],-1)
+    d=bias.size
+    q,k,dt,offset,v=mx.split(z,[d,2*d,3*d,4*d],-1)
     if bias.ndim==2:
         b,t,_=z.shape
         heads=bias.shape[0]
@@ -211,7 +212,8 @@ def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None,local_delta=N
         retention="selective" if "selective" in p else "fixed" if "fixed" in p else None
         src=u@p["src"+s]
         if write_trace is not None:
-            write_trace.append(mx.sigmoid(src[...,16:32]))
+            d=p["clock"+s].size
+            write_trace.append(mx.sigmoid(src[...,d:2*d]))
         history=read(src,p["clock"+s],mode,retention,p.get("cost"+s),"delayed" in p)
         prev=mx.pad(u[:,:-1],[(0,0),(1,0),(0,0)])
         if "bilateral" in p or "left" in p:

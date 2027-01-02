@@ -43,12 +43,21 @@ def gemma(p,x):
     return mx.softmax(30*mx.tanh((rms(h,p["final"])@p["E"].T)/30),-1)
 
 
-def main(data,pin):
+def main(data,pin,name="r225",second=None):
     torch.set_num_threads(4)
     mx.set_cache_limit(48<<20)
-    model.check(model.initial())
-    p=load(data,"r225",pin,model.initial())
-    archive=data/"r225/weights.cfnl2"
+    if name=="r225":
+        template=model.initial()
+        model.check(template)
+        decode=lambda w:w
+        fn=model.predict
+    else:
+        from scripts import cfn226
+        template,decode=cfn226.setup(name)
+        cfn226.check(template,decode)
+        fn=baseline
+    p=load(data,name,pin,template)
+    archive=data/name/"weights.cfnl2"
     blob=ex.archive(p)
     if not archive.exists():
         archive.write_bytes(blob)
@@ -84,16 +93,23 @@ def main(data,pin):
         bits=np.concatenate(rows).astype(float)
         assert bits.shape==lengths.shape and np.isfinite(bits).all()
         return bits
-    a=measure(model.predict,restored,p)
+    a=measure(fn,decode(restored),decode(p))
     b=measure(baseline,w)
     c=measure(gemma,g)
     assert abs(b.sum()/262007-1.8558402965244465)<2e-6
     assert abs(c.sum()/262007-1.832233657)<2e-6
-    print("PASS 106168320 R225 probability bits compared as uint32; BPB R225/R224/Gemma",*[z.sum()/262007 for z in (a,b,c)])
+    print("PASS 106168320 probabilities compared as uint32; BPB",name,"/R224/Gemma",*[z.sum()/262007 for z in (a,b,c)])
     for label,z in (("R224",b),("Gemma",c)):
-        print("R225 minus",label)
+        print(name,"minus",label)
         report(a-z,lengths)
+    if second:
+        control={"r227":"r226","r228":"r227"}[name]
+        template,decode=cfn226.setup(control)
+        cfn226.check(template,decode)
+        single=measure(baseline,decode(load(data,control,second,template)))
+        print(name,"minus",control,"control BPB",single.sum()/262007)
+        report(a-single,lengths)
 
 
 if __name__=="__main__":
-    main(Path(sys.argv[1]),sys.argv[2])
+    main(Path(sys.argv[1]),*sys.argv[2:])
