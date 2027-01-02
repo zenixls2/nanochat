@@ -267,3 +267,19 @@ standard deviations from the corresponding untrained third block.
 This changes depth, widths and clock grouping together. Check each
 fourth-block output by ablation and all four clock gradients. Cache
 two tensors per Field before appending the route and logit buffers.
+
+R272 took 767.413 s (128,098 tok/s), sampled RSS 113.0 MiB and MLX
+peak 371.09 MiB. The 2,634,733-byte archive reproduced all weights and
+validation probabilities bitwise. BPB 1.847213369, +0.008650 versus
+R262 (95% 0.004835–0.012542), +0.014980 versus Gemma (0.010608–0.019267).
+Only 12/45 blocks improved over R262. Gemma/CFN throughput was 1218/1392
+uncached and 1303/1779 tiled, paired ratios 1.143 and 1.383, both 60/60.
+CFN max TV 4.30e-6 with no top-1 changes.
+
+## R273 delayed decay
+
+Hold R262's effective peak learning rate of 0.0032 from step 512
+through 16,384 and compress the remaining cosine schedule linearly
+to finish at the same rate on step 48,000. The sum of rates increases
+by 40.31% and the sum of squared rates by 70.00%. These are schedule
+statistics; Adam's actual updates also depend on gradient history.

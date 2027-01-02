@@ -45,7 +45,7 @@ def batches(cache):
                 yield mx.array(a),mx.array(b)
 
 
-def fit(out,p,loss,stream,*,short_update=None):
+def fit(out,p,loss,stream,*,short_update=None,learning_rate=schedule):
     short=short_update is not None
     update,flat,_=(short_update if short else optimizer)(p)
     beta=.95 if short else .999
@@ -61,7 +61,7 @@ def fit(out,p,loss,stream,*,short_update=None):
         sample=short and (i==64 or i%1024==0 or i==48000)
         if sample:
             before=flat(p)
-        l,p,m,v=step(p,m,v,x,y,mx.array(schedule(i)),mx.array(1-.9**i),mx.array(1-beta**i))
+        l,p,m,v=step(p,m,v,x,y,mx.array(learning_rate(i)),mx.array(1-.9**i),mx.array(1-beta**i))
         mx.async_eval(l,p,m,v)
         if sample:
             change=mx.abs(flat(p)-before).max().item()

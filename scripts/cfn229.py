@@ -15,6 +15,24 @@ priority={240:"residual",241:"orthogonal",239:"unit",259:"content",
           "branches":"branch_norm","phase":"phase_norm",262:"branch_norm"}
 
 
+def delayed_decay(i):
+    # Preserve the warmup, peak and final rate; compress the cosine tail.
+    if i<=512:
+        return schedule(i)
+    return schedule(512+max(0,i-16384)*(48000-512)/(48000-16384))
+
+
+def check_decay():
+    from nanochat.cfn_grouped import rate
+    old=np.array([rate(schedule(i),True) for i in range(1,48001)])
+    new=np.array([rate(delayed_decay(i),True) for i in range(1,48001)])
+    assert np.array_equal(old[:512],new[:512]) and old[-1]==new[-1]
+    assert np.all(new[511:16384]==old.max()) and np.all(np.diff(new[16383:])<0)
+    assert np.all(new>=old) and new.max()==old.max()
+    print("PASS peak, end, cumulative LR ratio, squared LR ratio",new.max(),new[-1],
+          new.sum()/old.sum(),(new@new)/(old@old),flush=True)
+
+
 def build(n,seed=107):
     if n==272:
         p,_=build(262,seed)
@@ -183,6 +201,7 @@ if __name__=="__main__":
     jobs["r270"]=(270,107)
     jobs["r271"]=(271,107)
     jobs["r272"]=(272,107)
+    jobs["r273"]=(262,107)
     if out.name in jobs:
         n,seed=jobs[out.name]
         p,decode=build(n,seed)
@@ -194,7 +213,11 @@ if __name__=="__main__":
             assert not mx.array_equal(p["E"],build(n,107)[0]["E"]).item()
         print("R236",n,seed,flush=True)
         mx.clear_cache()
-        fit(out,p,lambda w,x,y:objective(decode(w),x,y),batches(cache))
+        delayed=out.name=="r273"
+        if delayed:
+            check_decay()
+        fit(out,p,lambda w,x,y:objective(decode(w),x,y),batches(cache),
+            learning_rate=delayed_decay if delayed else schedule)
         sys.exit(0)
     assert out.name in ("r229screen","r240screen","r261screen","r263screen","r264screen")
     order=arms if out.name=="r229screen" else (233,240,241,239)

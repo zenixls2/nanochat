@@ -11,7 +11,7 @@ from scripts.srn_r96_paired import validation, report
 from nanochat import cfn_exact as ex
 from nanochat.cfn_wide import predict as baseline
 
-R262_CONTROLS=("r265","r266","r267","r268","r269","r270","r271","r272")
+R262_CONTROLS=("r265","r266","r267","r268","r269","r270","r271","r272","r273")
 PAIRED=("r259","r262",*R262_CONTROLS)
 
 
@@ -108,7 +108,7 @@ def main(data,pin,name="r225",second=None):
         from scripts import cfn226
         if name in ("r239","r240",*PAIRED):
             from scripts.cfn229 import build
-            template,decode=build(262 if name=="r266" else int(name[1:]))
+            template,decode=build(262 if name in ("r266","r273") else int(name[1:]))
         elif name in ("r236a","r236c"):
             from scripts.cfn229 import build
             seed=107 if name=="r236a" else 202
