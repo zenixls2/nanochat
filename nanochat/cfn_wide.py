@@ -67,12 +67,18 @@ def read(z,bias,mode,retention=None,channel_cost=None,delayed=False,variant=None
         phi,theta=mx.zeros_like(phi),mx.zeros_like(theta)
     a=mx.concatenate([q*mx.cos(phi),q*mx.sin(phi)],-1)
     b=mx.concatenate([k*mx.cos(theta),k*mx.sin(theta)],-1)
+    if variant=="orthogonal":
+        prev=previous(v)
+        coeff=(prev*v).sum(-1)/mx.maximum((prev*prev).sum(-1),1e-8)
+        v=v-prev*coeff[...,None]
     if variant=="residual":
         # One correction using the strictly earlier, uncorrected writes.
         prior=mx.tril(a@b.swapaxes(-1,-2),-1)
         v=v-.25*(prior@v)
     if trace is not None:
         kernel=mx.tril(a@b.swapaxes(-1,-2))
+        if variant=="orthogonal":
+            kernel=kernel-mx.pad(kernel[:,:,1:]*coeff[:,None,1:],[(0,0),(0,0),(0,1)])
         trace.append(kernel-.25*(kernel@prior) if variant=="residual" else kernel)
     if mode=="scan":
         result=(a[...,None]*mx.cumsum(b[...,None]*v[:,:,None,:],axis=1)).sum(-2)
@@ -231,7 +237,7 @@ def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None,local_delta=N
         if write_trace is not None:
             d=p["clock"+s].size
             write_trace.append(mx.sigmoid(src[...,d:2*d]))
-        variant=next((key for key in ("forget","times","unit","residual") if key in p),None)
+        variant=next((key for key in ("forget","times","unit","residual","orthogonal") if key in p),None)
         history=read(src,p["clock"+s],mode,retention,p.get("cost"+s),"delayed" in p,variant,
                      p.get("_read_trace"))
         prev=mx.pad(u[:,:-1],[(0,0),(1,0),(0,0)])

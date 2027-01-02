@@ -49,7 +49,7 @@ def check(p,unpack):
     z=unpack(w)
     clock=z["clock1"].reshape(1,-1) if z["clock1"].ndim==1 else z["clock1"]
     d=clock.size
-    variant=next((k for k in ("forget","times","unit","residual") if k in z),None)
+    variant=next((k for k in ("forget","times","unit","residual","orthogonal") if k in z),None)
     assert (d,width)==((48,352) if d==48 else (32,360 if variant=="forget" else 368))
     # Explicit per-head signed kernel independent of the packed phase implementation.
     t=mx.array(rng.normal(size=(2,64,p["src1"].shape[1])).astype("f"))
@@ -82,6 +82,11 @@ def check(p,unpack):
                 query=mx.softmax(q[:,i],-1)/mx.sqrt(1+energy)
                 vec=query[...,None]*mx.stack([mx.cos(b),mx.sin(b)],-1)
                 val=v[:,i]
+                if variant=="orthogonal" and i:
+                    prev=v[:,i-1]
+                    unit=prev/mx.sqrt(mx.maximum((prev**2).sum(-1,keepdims=True),1e-8))
+                    val=val-unit*(unit*val).sum(-1,keepdims=True)
+                    assert mx.abs((unit*val).sum(-1)).max().item()<3e-6
                 write=(k[:,i,:,None]*basis)[...,None]
                 if variant=="residual":
                     raw=r[...,None,None]*raw
@@ -98,6 +103,12 @@ def check(p,unpack):
         np.testing.assert_allclose(np.asarray(a),np.asarray(b),atol=atol,rtol=rtol)
     actual=read(t,z["clock1"],"phase","selective" if selective else None,variant=variant)
     close(actual,mx.concatenate(truth,-1),3e-5)
+    if variant in ("orthogonal","residual","unit"):
+        assert mx.abs(actual-read(t,z["clock1"],"phase","selective")).max().item()>1e-4
+        trace=[]
+        read(t,z["clock1"],"phase","selective",variant=variant,trace=trace)
+        values=mx.stack(parts[-1],1).reshape(8,64,24)
+        close(actual,(trace[0]@values).reshape(2,4,64,24).swapaxes(1,2).reshape(2,64,96),3e-5)
     if selective:
         assert mx.abs(actual-read(t,z["clock1"],"phase",variant=variant)).max().item()>.01
         print("PASS selective recurrence, squared retention energy, intervention",flush=True)
