@@ -16,6 +16,12 @@ priority={240:"residual",241:"orthogonal",239:"unit",259:"content",
 
 
 def build(n,seed=107):
+    if n==271:
+        p,base_decode=build(262,seed)
+        def amplified(w):
+            z=base_decode(w)
+            return dict(z,**{"read"+s:4*z["read"+s] for s in "123"})
+        return p,amplified
     if n==270:
         p,base_decode=build(262,seed)
         return p,lambda w:dict(base_decode(w),context_bias=mx.array(1.))
@@ -81,6 +87,20 @@ def build(n,seed=107):
     return p,decode
 
 
+def verify_gain(p,decode,seed):
+    base_p,plain=build(262,seed)
+    assert p.keys()==base_p.keys() and all(mx.array_equal(v,base_p[k]).item() for k,v in p.items())
+    a,b=plain(p),decode(p)
+    assert a.keys()==b.keys()
+    for k,v in a.items():
+        factor=4 if k in ("read1","read2","read3") else 1
+        assert mx.array_equal(v*factor,b[k]).item()
+    x=mx.arange(64)[:,None]
+    probe=mx.eye(96)
+    assert mx.abs(predict(dict(a,other=probe),x)-predict(dict(b,other=probe),x)).max().item()>1e-7
+    print("PASS identical R262 initialization and 4x read intervention",flush=True)
+
+
 def screen(n,cache,factory=build,opt=optimizer,inspect_final=None):
     p,decode=factory(n)
     check(p,decode)
@@ -139,9 +159,12 @@ if __name__=="__main__":
     jobs["r268"]=(268,107)
     jobs["r269"]=(269,107)
     jobs["r270"]=(270,107)
+    jobs["r271"]=(271,107)
     if out.name in jobs:
         n,seed=jobs[out.name]
         p,decode=build(n,seed)
+        if n==271:
+            verify_gain(p,decode,seed)
         check(p,decode)
         assert "torch" not in sys.modules
         if seed==202:

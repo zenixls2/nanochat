@@ -223,3 +223,25 @@ branch uses only the last seven inputs. If each selected feature has
 second moment one, the expected squared coefficient norm equals one,
 matching the one-hot lookup. Check the affine form independently with
 a synthetic nonzero table, both logits, gradient and gate intervention.
+
+R270 endpoint `d5448b2aee30d85f826b4ae18c4d7dd4648bc38e5b102808a4c9ce641a3e6e1b`.
+678.564 s, 144,871 targets/s, sampled RSS 109.4 MiB (process high
+water 113.61), MLX peak 384.36 MiB. CFNL2 2,633,471 bytes, bitwise
+weight and full probability replay. BPB 1.842264351, +0.003701 vs R262
+(95% +0.000062 to +0.007641), +0.010031 vs Gemma (+0.005747 to
++0.014282). All four position groups regressed vs R262. Full Gemma/CFN
+1225/1702 tok/s, paired 1.392 (1.376–1.398); tiled 1301/2200, 1.688
+(1.679–1.691). Both 60/60. CFN max TV 5.04e-6, zero top-1 changes.
+
+## R271 phase read gain
+
+Use the R262 raw initialization and compute 0.35 RMSNorm(L + 4H)
+in the three Field blocks, where L is the previous-token projection
+and H is the projected phase read. Under independent uniform phase
+differences and uniform query weights, the sum of squared coefficients
+averages 12 × (1/12)² × 1/2 = 1/24 before retention and projection.
+This motivates testing a larger history contribution. Correlations and
+learned weights can invalidate the approximation. Fold the gain into
+the three read matrices during decoding, including during training;
+this also scales the effective read-matrix updates. Verify unchanged
+raw weights, exact scaling, prediction intervention and scan gradients.
