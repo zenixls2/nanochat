@@ -1,5 +1,6 @@
 """Bound updates without an archive of past weights. Training split only."""
 import sys
+from time import monotonic
 from pathlib import Path
 import numpy as np
 import mlx.core as mx
@@ -69,7 +70,7 @@ def fields(z,x,y,inspect=None):
             inspect(j+1,a,b,dup(r),v,upstream)
 
 
-def run(cache,bounded,swap,seed=107):
+def run(cache,bounded,swap,seed=107,out=None):
     p,decode=build(233,seed)
     unpack=lambda w:dict(decode(w),ordered_lookup=mx.array(1.))
     check(p,unpack)
@@ -88,15 +89,42 @@ def run(cache,bounded,swap,seed=107):
     m=v=mx.zeros(785104)
     peak=mx.zeros(2)
     stream=batches(cache)
-    for start in range(1,4097,2):
+    steps=48000 if out is not None else 4096
+    if out is not None:
+        assert not swap and seed==107 and "torch" not in sys.modules
+        out.mkdir()
+        mx.clear_cache()
+    mx.eval(p,m,v)
+    begin=monotonic()
+    for start in range(1,steps+1,2):
         pair=[next(stream),next(stream)]
         for i,(x,y) in enumerate(pair[::-1] if swap else pair,start):
             p,m,v,s,l=step(p,m,v,x,y,mx.array(schedule(i)),mx.array(1-.9**i),mx.array(1-.999**i))
             peak=mx.maximum(peak,s)
             mx.async_eval(p,m,v,peak,l)
-    assert i==4096 and np.isfinite(l.item()) and np.isfinite(np.asarray(peak)).all()
+        if out is not None and (i%4096==0 or i==steps):
+            mx.eval(p,m,v,peak,l)
+            assert np.isfinite(l.item()) and np.isfinite(np.asarray(peak)).all()
+            if bounded:
+                assert max(np.asarray(peak))<=.010001
+            print(i,"bounded",bounded,"NLL",l.item(),"peak abs/relative",np.asarray(peak),
+                  "seconds",monotonic()-begin,"MLX peak MiB",mx.get_peak_memory()/2**20,flush=True)
+            assert all(mx.array_equal(x[1:],y[:-1]).item() and mx.all(x[0]==1015).item()
+                       for x,y in pair)
+    assert i==steps and np.isfinite(l.item()) and np.isfinite(np.asarray(peak)).all()
     if bounded:
         assert max(np.asarray(peak))<=.010001
+    if out is not None:
+        assert next(stream,None) is None
+        assert sum(a.size for a in p.values())==785104 and all(a.dtype==mx.float32 for a in p.values())
+        assert mx.all(mx.isfinite(flat(p))).item()
+        path=out/"exits.npz"
+        mx.savez(str(path),**p)
+        back=mx.load(str(path))
+        assert back.keys()==p.keys() and all(mx.array_equal(back[k].view(mx.uint32),a.view(mx.uint32)).item()
+                                            for k,a in p.items())
+        print(i,"replay",digest(path),flush=True)
+        return
     test=mx.compile(loss)
     values=[]
     for i in range(128):
@@ -114,7 +142,7 @@ def run(cache,bounded,swap,seed=107):
     return np.asarray(flat(p),dtype=float),np.array(values)
 
 
-def main(data,seed=107):
+def main(data,seed=107,out=None):
     cache=data/"r93control/train.u16"
     assert digest(cache)=="46c671ffff67150ffd3b72324bc4ad1c578c78beb610ac5d06a0a4579ce0cf8d"
     assert digest(data/"r95full/bpe.json")=="00e572305f4db24ffbda6362563829b522dc7db7d40b54eba7dab8d2aabc71c0"
@@ -127,6 +155,9 @@ def main(data,seed=107):
         c=d.clip(-.01,.01).astype(float)
         np.testing.assert_allclose(np.asarray(limit(mx.array(w),mx.array(d))),
             c*min(1,.01*np.linalg.norm(w)/np.linalg.norm(c)),rtol=1e-6)
+    if out is not None:
+        assert out.name in ("r254a","r254b") and out.parent==data
+        return run(cache,out.name=="r254b",False,seed,out)
     for bounded in (False,True):
         p,a=run(cache,bounded,False,seed)
         q,b=run(cache,bounded,True,seed)
@@ -135,5 +166,8 @@ def main(data,seed=107):
 
 
 if __name__=="__main__":
+    if len(sys.argv)==3 and sys.argv[2]!="replicate":
+        main(Path(sys.argv[1]),out=Path(sys.argv[2]))
+        sys.exit(0)
     for seed in ((202,303) if sys.argv[2:]==["replicate"] else (107,)):
         main(Path(sys.argv[1]),seed)
