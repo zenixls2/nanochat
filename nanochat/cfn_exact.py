@@ -164,18 +164,24 @@ def tile(p,x,state,start,end,short=True):
     u=first
     carry=[]
     for s in "123":
-        all_u=replace(len(carry),u)
         src=replace(len(carry)+1,u@p["src"+s])
-        carry.extend([all_u,src])
-        prev=mx.pad(all_u[:,:-1],[(0,0),(1,0),(0,0)])[:,start:end]
         if "fused48" in p:
             from .cfn_phase48 import fused
             y=fused(src,p["clock"+s],start,end,content="content" in p)
         else:
             y=field(src,p["clock"+s],start,end) if short else field(src,p["clock"+s],0,64)[:,start:end]
-        lag=prev@p["lag"+s]
         out=y@p["read"+s]
-        h=h+.35*norm(lag+out) if "branch_norm" in p else h+lag+out
+        if "serial_lag" in p:
+            h=h+.25*norm(out)
+            u=norm(h)
+        all_u=replace(len(carry),u)
+        carry.extend([all_u,src])
+        prev=mx.pad(all_u[:,:-1],[(0,0),(1,0),(0,0)])[:,start:end]
+        lag=prev@p["lag"+s]
+        if "serial_lag" in p:
+            h=h+.25*norm(lag)
+        else:
+            h=h+.35*norm(lag+out) if "branch_norm" in p else h+lag+out
         h=h+block_ffn(p,h,s)
         u=norm(h)
     ab=replace(6,.0001+.9998*mx.sigmoid(u@p["route"]))

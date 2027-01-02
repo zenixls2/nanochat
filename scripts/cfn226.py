@@ -122,11 +122,15 @@ def check(p,unpack):
         print("PASS selective recurrence, squared retention energy, intervention",flush=True)
     run=mx.compile(predict)
     pr=run(z,x)
-    for key in ("branch_norm","phase_norm","stem_gain"):
+    for key in ("branch_norm","phase_norm","stem_gain","serial_lag"):
         if key in z:
             plain={k:v for k,v in z.items() if k!=key}
             assert mx.abs(pr-run(plain,x)).max().item()>1e-6
             print("PASS normalization intervention",key,flush=True)
+    if "serial_lag" in z:
+        removed=run(dict(z,lag3=mx.zeros_like(z["lag3"])),x)
+        close(pr[:,0],removed[:,0],1e-6,0)
+        assert mx.abs(pr[:,1:]-removed[:,1:]).max().item()>1e-6
     close(pr.sum(-1),mx.ones_like(pr[...,0]))
     close(pr,predict(z,x,"scan"))
     for cut in (1,7,16,33,63):

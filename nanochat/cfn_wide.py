@@ -293,8 +293,13 @@ def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None,local_delta=N
             out=history@p["read"+s]
         if "phase_norm" in p:
             out=.35*norm(out)
-        lag=prev@p["lag"+s]
-        h=h+.35*norm(lag+out) if "branch_norm" in p else h+lag+out
+        if "serial_lag" in p:
+            h=h+.25*norm(out)
+            prev=mx.pad(norm(h[:,:-1]),[(0,0),(1,0),(0,0)])
+            h=h+.25*norm(prev@p["lag"+s])
+        else:
+            lag=prev@p["lag"+s]
+            h=h+.35*norm(lag+out) if "branch_norm" in p else h+lag+out
         delta=feed(p,h,s,u)
         h=h+(.35*norm(delta) if "branch_norm" in p else delta)
         if ffn_delta is not None:

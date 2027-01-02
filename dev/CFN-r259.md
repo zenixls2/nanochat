@@ -143,3 +143,28 @@ The worker checks the finite geometric series at all 48,000 steps
 NumPy for 64 synthetic steps, and samples actual FP32 changes. This
 does not establish order invariance. Compare with R262 to isolate the
 optimizer change, subject to training variability.
+
+R266 endpoint `966129432be7d235a0318bd5f5c55b2594171ba8b886b9f77e8cf493c74ddb4f`.
+685.398 s, 143,426 targets/s, RSS 109.0 MiB, MLX peak 414.46 MiB.
+Maximum over 48 sampled updates 0.003607035 (step 2048). CFNL2
+2,627,993 bytes, exact weights and probabilities. BPB 1.869299623,
++0.030736 vs R262 (95% 0.024102–0.038438), +0.037066 vs Gemma
+(0.031450–0.043088). Full Gemma/CFN 1226/1683 tok/s, paired 1.365
+(1.359–1.380), tiled 1305/2221, 1.698 (1.691–1.706). Both 60/60.
+Max CFN TV 1.297e-5, zero top-1 changes. Reject beta2 .95.
+
+## R267 serial lag
+
+Restore R262 Adam. Let N be RMS normalization, P the projected phase
+read and L the learnable lag matrix. Replace the joint residual by
+
+    z[t] = h[t] + .25 N(P[t])
+    h'[t] = z[t] + .25 N(N(z[t-1]) L)
+
+with a zero boundary. Each position can use the previous position's
+phase result within this block. Both operations parallelize across
+time. For uncorrelated increments the combined RMS is approximately
+0.354; correlation can change it. The cache keeps the normalized
+post-phase vector and the original input projection. Intervene on the
+last lag matrix and require position zero unchanged and later rows
+affected, in addition to the usual causal cuts and scan comparisons.
