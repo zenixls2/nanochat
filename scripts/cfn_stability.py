@@ -69,8 +69,8 @@ def fields(z,x,y,inspect=None):
             inspect(j+1,a,b,dup(r),v,upstream)
 
 
-def run(cache,bounded,swap):
-    p,decode=build(233)
+def run(cache,bounded,swap,seed=107):
+    p,decode=build(233,seed)
     unpack=lambda w:dict(decode(w),ordered_lookup=mx.array(1.))
     check(p,unpack)
     update,flat,view=optimizer(p)
@@ -114,12 +114,13 @@ def run(cache,bounded,swap):
     return np.asarray(flat(p),dtype=float),np.array(values)
 
 
-def main(data):
+def main(data,seed=107):
     cache=data/"r93control/train.u16"
     assert digest(cache)=="46c671ffff67150ffd3b72324bc4ad1c578c78beb610ac5d06a0a4579ce0cf8d"
     assert digest(data/"r95full/bpe.json")=="00e572305f4db24ffbda6362563829b522dc7db7d40b54eba7dab8d2aabc71c0"
     mx.set_cache_limit(48<<20)
-    ordered_check(*build(233),cache)
+    ordered_check(*build(233,seed),cache)
+    print("initialization",seed,flush=True)
     for size in (.0001,.1,1.):
         d=np.array([0.,.001,-.02,.5],dtype="f")
         w=np.full(4,size,dtype="f")
@@ -127,11 +128,12 @@ def main(data):
         np.testing.assert_allclose(np.asarray(limit(mx.array(w),mx.array(d))),
             c*min(1,.01*np.linalg.norm(w)/np.linalg.norm(c)),rtol=1e-6)
     for bounded in (False,True):
-        p,a=run(cache,bounded,False)
-        q,b=run(cache,bounded,True)
+        p,a=run(cache,bounded,False,seed)
+        q,b=run(cache,bounded,True,seed)
         print("order relative L2",np.linalg.norm(p-q)/np.linalg.norm(p),
               "max abs",np.max(np.abs(p-q)),"NLL shift",(b-a).mean(),flush=True)
 
 
 if __name__=="__main__":
-    main(Path(sys.argv[1]))
+    for seed in ((202,303) if sys.argv[2:]==["replicate"] else (107,)):
+        main(Path(sys.argv[1]),seed)

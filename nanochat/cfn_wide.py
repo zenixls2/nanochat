@@ -258,10 +258,11 @@ def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None,local_delta=N
             d=p["clock"+s].size
             write_trace.append(mx.sigmoid(src[...,d:2*d]))
         variant=next((key for key in ("forget","times","unit","residual","orthogonal","centered") if key in p),None)
-        if mode in ("fused48","train48"):
+        if mode in ("fused48","train48","local48"):
             from .cfn_phase48 import fused
+            from .cfn_local48 import local as local_read
             assert retention=="selective" and variant is None and "delayed" not in p and "cost"+s not in p
-            history=fused(src,p["clock"+s],training=mode=="train48")
+            history=local_read(src,p["clock"+s]) if mode=="local48" else fused(src,p["clock"+s],training=mode=="train48")
         else:
             history=read(src,p["clock"+s],mode,retention,p.get("cost"+s),"delayed" in p,variant,
                          p.get("_read_trace"))
