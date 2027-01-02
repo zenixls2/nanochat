@@ -45,8 +45,10 @@ def batches(cache):
                 yield mx.array(a),mx.array(b)
 
 
-def fit(out,p,loss,stream):
-    update,_,_=optimizer(p)
+def fit(out,p,loss,stream,*,short_update=None):
+    short=short_update is not None
+    update,flat,_=(short_update if short else optimizer)(p)
+    beta=.95 if short else .999
     @mx.compile
     def step(w,m,v,x,y,lr,c1,c2):
         l,g=mx.value_and_grad(loss)(w,x,y)
@@ -56,8 +58,16 @@ def fit(out,p,loss,stream):
     mx.eval(p,m,v)
     start=monotonic()
     for i,(x,y) in enumerate(stream,1):
-        l,p,m,v=step(p,m,v,x,y,mx.array(schedule(i)),mx.array(1-.9**i),mx.array(1-.999**i))
+        sample=short and (i==64 or i%1024==0 or i==48000)
+        if sample:
+            before=flat(p)
+        l,p,m,v=step(p,m,v,x,y,mx.array(schedule(i)),mx.array(1-.9**i),mx.array(1-beta**i))
         mx.async_eval(l,p,m,v)
+        if sample:
+            change=mx.abs(flat(p)-before).max().item()
+            assert change<.00374
+            print(i,"sampled max coordinate step",change,flush=True)
+            del before
         if i==64 or i%1024==0 or i==48000:
             mx.eval(p,m,v)
             assert math.isfinite(l.item())

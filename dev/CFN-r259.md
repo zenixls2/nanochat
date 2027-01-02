@@ -119,3 +119,27 @@ R264 screen NLL at gain 1, 0.5, 2: 4.033954, 4.069209 (11/128 wins),
 4.020703 (82/128). R265 uses gain 2 from a fresh initialization.
 The 0.013251 improvement is smaller than the 0.014024 difference between
 the R263 and R264 control runs. Treat the screen as exploratory.
+
+## R265 outcome
+
+Final checkpoint `f9fea0c944cc3cbf3e9978f7bea00fe53d60a35a83851cda4bab3b58e04fce58`.
+685.682 s, 143,367 targets/s, RSS 110.2 MiB, MLX peak 414.54 MiB.
+CFNL2 2,634,087 bytes, exact weights and probabilities. BPB 1.847674274,
++0.009111 vs R262 (95% 0.005540–0.012692), +0.015441 vs Gemma
+(0.009407–0.020529). Reject gain 2. Full Gemma/CFN 1217/1666 tok/s,
+ratio 1.369 (1.357–1.376); tiled 1299/2194, ratio 1.688 (1.673–1.699).
+Both 60/60. Tiled CFN max TV 1.240e-5, zero top-1 changes.
+
+## R266 shorter second moment
+
+Keep the R262 model, initialization, schedule and batch sequence. Change
+Adam beta2 from .999 to .95 with matching bias correction. Its squared
+gradient half-life falls from 693 to 13.5 steps. This may also increase
+sensitivity to the most recent batches. For normalized geometric weights
+u and v of the first and second moments, Cauchy–Schwarz bounds the
+absolute coordinate update by learning rate times sqrt(sum(u²/v)).
+The worker checks the finite geometric series at all 48,000 steps
+(real arithmetic bound below 0.00373), compares the optimizer against
+NumPy for 64 synthetic steps, and samples actual FP32 changes. This
+does not establish order invariance. Compare with R262 to isolate the
+optimizer change, subject to training variability.
