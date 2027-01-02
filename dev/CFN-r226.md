@@ -47,3 +47,19 @@ rescaling; the check independently iterates the recurrence. Its first
 version decayed the constant 1 as well, failing before training. The
 corrected reference initializes E to zero and adds 1 at read time;
 the production rule and numerical tolerance are unchanged.
+
+R228 completed in 613.00 s, sampled training worker RSS 360.1 MiB.
+Separate fresh guarded training and reload passed, including the recurrence,
+causal cuts, scan gradients, read intervention and all 106,168,320 FP32
+probabilities after lossless reload. `r228/exits.npz` SHA-256
+`0b1ae1b73660401a0ade90d3cb18cd1647d1733c376638e42b80e7b6ac6171de`;
+`r228/weights.cfnl2` 2,635,549 bytes, SHA-256
+`600f741ad9ace3f90f3d7830d27e1a286236514493293fb94cc96cd25c71b9ad`.
+
+Reload BPB **1.852007276**. Paired delta vs R227 −0.004020
+[-0.007424,-0.000086], vs R224 −0.003833 [-0.006674,-0.000861],
+32/45 blocks improved in each comparison. Versus Gemma +0.019774
+[+0.015209,+0.024055], 3/45 improved. The R227 comparison isolates the
+retention rule with matched initialization. Both first 16-position bands
+improved more than the last two; this does not establish longer memory.
+These are marginal intervals without multiple-comparison adjustment.
