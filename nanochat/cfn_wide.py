@@ -265,6 +265,8 @@ def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None,local_delta=N
         else:
             history=read(src,p["clock"+s],mode,retention,p.get("cost"+s),"delayed" in p,variant,
                          p.get("_read_trace"))
+        if "_history_delta" in p:
+            history=history+p["_history_delta"][int(s)-1]
         prev=mx.pad(u[:,:-1],[(0,0),(1,0),(0,0)])
         if "bilateral" in p or "left" in p:
             scale=p["bilateral"] if "bilateral" in p else p["left"]
