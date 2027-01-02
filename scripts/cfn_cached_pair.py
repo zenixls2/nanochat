@@ -117,7 +117,7 @@ def measure(fn,w,reference,p,val,prefixes):
 
 def main(data,pin,name):
     mx.set_cache_limit(48<<20)
-    raw,decode=build({"r259":259,"r236a":233,"r262":262,"r265":265,"r266":262,"r267":267,"r268":268,"r269":269}[name])
+    raw,decode=build({"r259":259,"r236a":233,"r262":262,"r265":265,"r266":262,"r267":267,"r268":268,"r269":269,"r270":270}[name])
     check(raw,decode)
     cf=decode(load(data,name,pin,raw))
     path=data.parents[1]/"Gemma4Compare/seed107/exits.npz"

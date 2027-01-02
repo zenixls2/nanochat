@@ -186,7 +186,11 @@ def tile(p,x,state,start,end,short=True):
         u=norm(h)
     ab=replace(6,.0001+.9998*mx.sigmoid(u@p["route"]))
     query=mx.stack([first@p["out"],u@p["other"]],-2)
-    z=replace(7,query@p["decoder"].T+p["gate"][x.T[:,start:end]%16][...,None,:])
+    if "context_bias" in p:
+        bias=.25*(p["gate"][0]+first[...,:15]@p["gate"][1:])
+    else:
+        bias=p["gate"][x.T[:,start:end]%16]
+    z=replace(7,query@p["decoder"].T+bias[...,None,:])
     return distribution(ab,z,x,start,end),(*carry,ab,z)
 
 

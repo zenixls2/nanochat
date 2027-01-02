@@ -314,7 +314,10 @@ def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None,local_delta=N
     if "tail_mask" in p:
         d=(query*mx.array([1.,-1.]*48))@p["E"].T
         z=z+.5*(mx.logaddexp(d,-d)-.6931471805599453)*p["tail_mask"]
-    if "local_gate" in p:
+    if "context_bias" in p:
+        features=mx.concatenate([mx.ones_like(local[...,:1]),local[...,:15]],-1)
+        bias=(features*.25)@p["gate"]
+    elif "local_gate" in p:
         pooled=local.reshape(*local.shape[:2],6,16).sum(2)*(96**-.5)
         bias=(pooled@p["local_gate"])@p["gate"]
     else:

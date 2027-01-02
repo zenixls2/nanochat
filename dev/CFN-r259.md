@@ -205,3 +205,21 @@ is bounded by 3.12 L / 2^j. This limits oscillation in the slower
 heads while leaving the learned query offset and retention unchanged.
 It does not guarantee long memory. Check against a recurrence scaling
 each increment, reconstruct the traced read and intervene on the rates.
+
+R269 endpoint `aa7eb8f43af2806388202bcc5138b60ed2f21155ed9eccb73474a1d666432a59`.
+684.020 s, 143,715 targets/s, sampled RSS 110.1 MiB, MLX peak 385.75 MiB.
+CFNL2 2,634,441 bytes; exact weights and all 106,168,320 probabilities.
+BPB 1.839184571, +0.000621 vs R262 (95% −0.002686 to +0.003971),
++0.006951 vs Gemma (+0.001448 to +0.011827). The last two 16-position
+groups both had higher BPB than R262. Full Gemma/CFN 1214/1657
+tok/s, paired 1.362 (1.351–1.368); tiled 1299/2195, 1.683
+(1.678–1.695). Both 60/60. CFN max TV 3.69e-6, zero top-1 changes.
+
+## R270 local vocabulary bias
+
+Keep R262's 16 × 1024 shared bias table G and replace the input token
+modulo 16 lookup by `[1, local[:15]] G / 4`. The normalized local
+branch uses only the last seven inputs. If each selected feature has
+second moment one, the expected squared coefficient norm equals one,
+matching the one-hot lookup. Check the affine form independently with
+a synthetic nonzero table, both logits, gradient and gate intervention.

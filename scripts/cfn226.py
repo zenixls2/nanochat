@@ -130,6 +130,18 @@ def check(p,unpack):
         print("PASS selective recurrence, squared retention energy, intervention",flush=True)
     run=mx.compile(predict)
     pr=run(z,x)
+    if "context_bias" in z:
+        from nanochat.cfn_wide import heads
+        from nanochat.cfn_exact import prepare,local,block_ffn,norm
+        stem=local(prepare(z),x)
+        a=norm(stem+block_ffn(z,stem,"0"))
+        table=mx.array(rng.normal(0,.1,(16,1024)).astype("f"))
+        probe=dict(z,gate=table)
+        _,raw,bias=heads(probe,x,split_bias=True)
+        close(bias,.25*(table[0]+a[...,:15]@table[1:]),3e-5)
+        close(heads(probe,x)[1],raw+bias[...,None,:])
+        assert mx.abs(run(probe,x)-run(dict(probe,gate=table*0),x)).max().item()>1e-6
+        print("PASS local context bias, both branches and weight intervention",flush=True)
     for key in ("branch_norm","phase_norm","stem_gain","serial_lag"):
         if key in z:
             plain={k:v for k,v in z.items() if k!=key}

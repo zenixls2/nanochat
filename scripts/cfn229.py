@@ -16,6 +16,9 @@ priority={240:"residual",241:"orthogonal",239:"unit",259:"content",
 
 
 def build(n,seed=107):
+    if n==270:
+        p,base_decode=build(262,seed)
+        return p,lambda w:dict(base_decode(w),context_bias=mx.array(1.))
     if n==269:
         p,base_decode=build(262,seed)
         return p,lambda w:dict(base_decode(w),octaves=mx.array(1.))
@@ -135,6 +138,7 @@ if __name__=="__main__":
     jobs["r267"]=(267,107)
     jobs["r268"]=(268,107)
     jobs["r269"]=(269,107)
+    jobs["r270"]=(270,107)
     if out.name in jobs:
         n,seed=jobs[out.name]
         p,decode=build(n,seed)
