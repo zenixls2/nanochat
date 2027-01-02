@@ -188,3 +188,20 @@ The two matrix products still use 96 real sine/cosine components and
 space. The per-head softmax now competes over eight channels. Compare
 to an explicit signed recurrence, reconstruct from six traced kernels,
 and require regrouping back to four heads to change the read.
+
+R268 endpoint `a2324d55e070170c521e017a6ebb3141a1f81bf5bde0b2ef4cbaf0981398f5f4`.
+715.316 s, 137,427 targets/s, sampled RSS 114.7 MiB, MLX peak 421.87 MiB.
+CFNL2 2,634,254 bytes; exact weights and all 106,168,320 probabilities.
+BPB 1.842585803, +0.004022 vs R262 (95% 0.000897–0.007021),
++0.010352 vs Gemma (0.005945–0.014551). Full Gemma/CFN 1219/1682
+tok/s, paired 1.375 (1.364–1.384); tiled 1310/2209, 1.683
+(1.671–1.690). Both 60/60. CFN max TV 7.87e-6, zero top-1 changes.
+
+## R269 multi-rate clocks
+
+Keep R262 and multiply accumulated phase in head j by 2^(-j),
+j=0,1,2,3. The relative angle from the clock over a span of L tokens
+is bounded by 3.12 L / 2^j. This limits oscillation in the slower
+heads while leaving the learned query offset and retention unchanged.
+It does not guarantee long memory. Check against a recurrence scaling
+each increment, reconstruct the traced read and intervene on the rates.

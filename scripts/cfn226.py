@@ -49,7 +49,7 @@ def check(p,unpack):
     z=unpack(w)
     clock=z["clock1"].reshape(1,-1) if z["clock1"].ndim==1 else z["clock1"]
     d=clock.size
-    variant=next((k for k in ("forget","times","unit","residual","orthogonal","centered","content") if k in z),None)
+    variant=next((k for k in ("forget","times","unit","residual","orthogonal","centered","content","octaves") if k in z),None)
     assert (d,width)==((48,352) if d==48 else (32,360 if variant=="forget" else 368))
     # Explicit per-head signed kernel independent of the packed phase implementation.
     t=mx.array(rng.normal(size=(2,64,p["src1"].shape[1])).astype("f"))
@@ -69,7 +69,8 @@ def check(p,unpack):
         if variant=="forget":
             f=mx.sigmoid(v[...,24:])
             v=v[...,:24]
-        angle=mx.cumsum(3.12*mx.sigmoid(d+c),1)
+        speed=3.12/(2**j) if variant=="octaves" else 3.12
+        angle=mx.cumsum(speed*mx.sigmoid(d+c),1)
         if selective:
             state=mx.zeros((2,len(c),2,v.shape[-1]))
             raw=state
@@ -118,7 +119,7 @@ def check(p,unpack):
         read(t,clock,"phase","selective",trace=trace)
         values=mx.stack(parts[-1],1).reshape(12,64,16)
         close(actual,(trace[0]@values).reshape(2,6,64,16).swapaxes(1,2).reshape(2,64,96),3e-5)
-    if variant in ("orthogonal","residual","unit","centered","content"):
+    if variant in ("orthogonal","residual","unit","centered","content","octaves"):
         assert mx.abs(actual-read(t,z["clock1"],"phase","selective")).max().item()>1e-4
         trace=[]
         read(t,z["clock1"],"phase","selective",variant=variant,trace=trace)

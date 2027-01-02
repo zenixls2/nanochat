@@ -66,6 +66,9 @@ def read(z,bias,mode,retention=None,channel_cost=None,delayed=False,variant=None
         k=write
         q=mx.softmax(q,axis=-1)*mx.rsqrt(1+mx.cumsum(k*k,1))
     theta=mx.cumsum(3.12*mx.sigmoid(dt+bias),1)
+    if variant=="octaves":
+        assert heads==4
+        theta=theta*mx.tile(mx.array([1.,.5,.25,.125]),b)[:,None,None]
     phi=theta+3.14159265*mx.tanh(offset)
     if delayed:
         theta=previous(theta)
@@ -272,7 +275,7 @@ def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None,local_delta=N
         if write_trace is not None:
             d=p["clock"+s].size
             write_trace.append(mx.sigmoid(src[...,d:2*d]))
-        variant=next((key for key in ("forget","times","unit","residual","orthogonal","centered","content") if key in p),None)
+        variant=next((key for key in ("forget","times","unit","residual","orthogonal","centered","content","octaves") if key in p),None)
         if mode in ("fused48","train48","local48"):
             from .cfn_phase48 import fused
             from .cfn_local48 import local as local_read

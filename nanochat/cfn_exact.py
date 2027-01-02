@@ -167,7 +167,7 @@ def tile(p,x,state,start,end,short=True):
         src=replace(len(carry)+1,u@p["src"+s])
         if "fused48" in p:
             from .cfn_phase48 import fused
-            y=fused(src,p["clock"+s],start,end,content="content" in p)
+            y=fused(src,p["clock"+s],start,end,content="content" in p,octaves="octaves" in p)
         else:
             y=field(src,p["clock"+s],start,end) if short else field(src,p["clock"+s],0,64)[:,start:end]
         out=y@p["read"+s]

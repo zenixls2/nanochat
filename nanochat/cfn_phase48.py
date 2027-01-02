@@ -74,11 +74,11 @@ def adjoint(inputs,grads,outputs):
     return dz,dc.sum(0)
 
 
-def fused(z,clock,start=0,end=64,*,training=False,content=False):
+def fused(z,clock,start=0,end=64,*,training=False,content=False,octaves=False):
     assert 0<=start<end<=64
     n=len(z)
     assert z.shape==(n,64,288) and clock.shape in ((4,12),(6,8))
-    if training or content:
+    if training or content or octaves:
         assert clock.shape==(4,12)
     assert z.dtype==clock.dtype==mx.float32
     if training:
@@ -88,6 +88,9 @@ def fused(z,clock,start=0,end=64,*,training=False,content=False):
                            output_shapes=[(n,64,48)]*3,output_dtypes=[mx.float32]*3)
     def split(x):
         return x.reshape(n,64,clock.shape[0],-1).swapaxes(1,2)
+    if octaves:
+        assert not training and not content
+        t=t*mx.repeat(mx.array([1.,.5,.25,.125]),12)
     q,raw_k,_,o,v=mx.split(z,[48,96,144,192],-1)
     if content:
         def rms(a):
