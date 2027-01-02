@@ -2,12 +2,10 @@
 import math
 from pathlib import Path
 import sys
-from time import monotonic
 import mlx.core as mx
 import numpy as np
 import torch
 from nanochat.cfn import switch, reference, _observed
-from nanochat.cfn_exact import optimizer
 from scripts.srn_r93_control import blocks, digest, shifted, schedule, telemetry
 
 WIDTHS=(360,360,360,360,360,368)
@@ -126,29 +124,9 @@ def train(data,out,initial=initial,check=check,loss=loss):
     assert digest(cache)=="46c671ffff67150ffd3b72324bc4ad1c578c78beb610ac5d06a0a4579ce0cf8d"
     p=initial()
     check(p)
-    update,_,_=optimizer(p)
-    @mx.compile
-    def step(w,m,v,x,y,lr,c1,c2):
-        l,g=mx.value_and_grad(loss)(w,x,y)
-        return l,*update(w,m,v,g,lr,c1,c2)
-    out.mkdir()
-    m=v=mx.zeros(785104)
-    mx.eval(p,m,v)
-    start=monotonic()
-    for i,(x,_,y) in enumerate(blocks(cache,0,48000,torch.Generator().manual_seed(83)),1):
-        l,p,m,v=step(p,m,v,x,y,mx.array(schedule(i)),mx.array(1-.9**i),mx.array(1-.999**i))
-        mx.async_eval(l,p,m,v)
-        if i==64 or i%1024==0 or i==48000:
-            mx.eval(p,m,v)
-            assert math.isfinite(l.item())
-            elapsed=monotonic()-start
-            print(i,"nll",l.item(),"seconds",elapsed,"tok/s",round(i*2048/elapsed),"MiB",telemetry(),flush=True)
-    assert i==48000
-    path=out/"exits.npz"
-    mx.savez(str(path),**p)
-    back=mx.load(str(path))
-    assert p.keys()==back.keys() and all(mx.array_equal(a,back[k]).item() for k,a in p.items())
-    print("48000 replay",digest(path),flush=True)
+    from scripts.cfn228_rss import fit
+    stream=((x,y) for x,_,y in blocks(cache,0,48000,torch.Generator().manual_seed(83)))
+    fit(out,p,loss,stream)
 
 
 if __name__=="__main__":

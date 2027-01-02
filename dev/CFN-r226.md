@@ -63,3 +63,17 @@ Reload BPB **1.852007276**. Paired delta vs R227 −0.004020
 retention rule with matched initialization. Both first 16-position bands
 improved more than the last two; this does not establish longer memory.
 These are marginal intervals without multiple-comparison adjustment.
+## R228 worker RSS
+
+The MLX-only worker `scripts.cfn228_rss` imports no Torch, reads 16 batches
+at a time and skips unused random depth tensors. A separate guarded reference
+job checked all 48,000 shifted batches and raw/expanded initialization
+bitwise. Training and reload each passed a fresh guard. Sampled worker peak
+360.1 → 106.8 MiB; MLX peak unchanged at 361.68 MiB. The separate audit
+used 438 MiB. Training time 613.00 → 644.86 s. Retraining was not bitwise
+deterministic: BPB 1.850703207 vs 1.852007276, paired difference −.001304
+[−.004838,.002509]. The new CFNL2 archive preserved every probability bit.
+Against TII-style Falcon Mini 1.860712116 the paired difference was −.010009
+[−.014140,−.006109], 36/45 blocks; against Gemma Mini +.018470.
+Intervals condition on these runs. No inference memory claim.
+

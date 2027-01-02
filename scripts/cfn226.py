@@ -3,16 +3,15 @@ from pathlib import Path
 import sys
 import numpy as np
 import mlx.core as mx
-import torch
 from nanochat.cfn_exact import objective
 from nanochat.cfn_wide import predict, read
-from scripts.cfn212_full import setup as original
-from scripts.cfn225 import train, shifted
 
 
-def setup(name):
+def setup(name,base=None):
+    if base is None:
+        from scripts.cfn212_full import setup as base
     heads={"r226":1,"r227":4,"r228":4}[name]
-    p,decode=original()
+    p,decode=base()
     rng=np.random.default_rng(226)
     for s in "0123":
         a,b=mx.split(p["glu"+s],2,-1)
@@ -43,7 +42,8 @@ def check(p,unpack):
     w=dict(p)
     for k in ("out","other","extra_out","extra_other"):
         w[k]=mx.array(rng.normal(0,.03,w[k].shape).astype("f"))
-    x,_,y=shifted(torch.randint(1015,(2,64),generator=torch.Generator().manual_seed(107)))
+    y=mx.array(np.random.default_rng(107).integers(1015,size=(64,2),dtype=np.int32))
+    x=mx.concatenate([mx.full((1,2),1015,mx.int32),y[:-1]])
     assert mx.all(x[0]==1015).item() and mx.array_equal(x[1:],y[:-1]).item()
     z=unpack(w)
     clock=z["clock1"].reshape(-1,32) if z["clock1"].ndim==1 else z["clock1"]
@@ -102,6 +102,8 @@ def check(p,unpack):
 
 
 if __name__=="__main__":
+    import torch
+    from scripts.cfn225 import train
     torch.set_num_threads(4)
     mx.set_cache_limit(48<<20)
     data,out=map(Path,sys.argv[1:])

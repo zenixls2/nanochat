@@ -53,7 +53,7 @@ def main(data,pin,name="r225",second=None):
         fn=model.predict
     else:
         from scripts import cfn226
-        template,decode=cfn226.setup(name)
+        template,decode=cfn226.setup("r228" if name=="r228rss" else name)
         cfn226.check(template,decode)
         fn=baseline
     p=load(data,name,pin,template)
@@ -103,12 +103,24 @@ def main(data,pin,name="r225",second=None):
         print(name,"minus",label)
         report(a-z,lengths)
     if second:
-        control={"r227":"r226","r228":"r227"}[name]
+        control={"r227":"r226","r228":"r227","r228rss":"r228"}[name]
         template,decode=cfn226.setup(control)
         cfn226.check(template,decode)
         single=measure(baseline,decode(load(data,control,second,template)))
         print(name,"minus",control,"control BPB",single.sum()/262007)
         report(a-single,lengths)
+        if name=="r228rss":
+            from FalconCompare import run as falcon
+            path=falcon.OUT/"exits.npz"
+            assert model.digest(path)=="59d0644f864cd3d38dabb3e81fc9432e52826965ab2d30d939da866257ffe271"
+            f=mx.load(str(path))
+            falcon.check(f)
+            ref=measure(lambda w,x:mx.softmax(falcon.logits(w,x),-1),f)
+            assert abs(ref.sum()/262007-1.8607121158799014)<2e-6
+            print("R228 original minus Falcon Mini")
+            report(single-ref,lengths)
+            print("R228 RSS minus Falcon Mini")
+            report(a-ref,lengths)
 
 
 if __name__=="__main__":
