@@ -120,7 +120,7 @@ def check_bias(cache,p):
     print("PASS Metal bias: ll, delta, logits and bias VJP bits; loss and all non-scatter gradients",flush=True)
 
 
-def decode_times(data,p,w):
+def decode_times(data,p,w,label="R215/R224"):
     bpe=data/"r95full/bpe.json"
     assert digest(bpe)=="00e572305f4db24ffbda6362563829b522dc7db7d40b54eba7dab8d2aabc71c0"
     tok=restore(bpe)
@@ -141,7 +141,7 @@ def decode_times(data,p,w):
                 assert first==seq
         if i>=0:
             times.append(pair)
-    report("R215/R224 ms/token",times)
+    report(label+" ms/token",times)
     print("tok/s",np.median(1/np.array(times),0),flush=True)
 
 

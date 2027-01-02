@@ -135,8 +135,9 @@ def feed(p,h,s,u):
         x=norm(h)
         def half(t,j,stride=2):
             if "packed" in p:
-                a,b=mx.split(t@p["glu"+s][:,384*j:384*(j+1)],2,-1)
-                return (a*mx.sigmoid(a)*b)@p["down"+s][192*j:192*(j+1)]
+                m=p["down"+s].shape[0]//2
+                a,b=mx.split(t@p["glu"+s][:,2*m*j:2*m*(j+1)],2,-1)
+                return (a*mx.sigmoid(a)*b)@p["down"+s][m*j:m*(j+1)]
             a,b=mx.split(t@p["glu"+s][:,j::stride],2,-1)
             return (a*mx.sigmoid(a)*b)@p["down"+s][j::stride]
         if "inner" in p:
@@ -238,8 +239,13 @@ def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None,local_delta=N
             d=p["clock"+s].size
             write_trace.append(mx.sigmoid(src[...,d:2*d]))
         variant=next((key for key in ("forget","times","unit","residual","orthogonal") if key in p),None)
-        history=read(src,p["clock"+s],mode,retention,p.get("cost"+s),"delayed" in p,variant,
-                     p.get("_read_trace"))
+        if mode=="fused48":
+            from .cfn_phase48 import fused
+            assert retention=="selective" and variant is None and "delayed" not in p and "cost"+s not in p
+            history=fused(src,p["clock"+s])
+        else:
+            history=read(src,p["clock"+s],mode,retention,p.get("cost"+s),"delayed" in p,variant,
+                         p.get("_read_trace"))
         prev=mx.pad(u[:,:-1],[(0,0),(1,0),(0,0)])
         if "bilateral" in p or "left" in p:
             scale=p["bilateral"] if "bilateral" in p else p["left"]

@@ -101,6 +101,8 @@ def prepare(p):
 def load(path):
     """Return inference weights and lag tables without an NPZ or training code."""
     p=unpack(Path(path).read_bytes())
+    if p["src1"].shape!=(96,160):
+        raise ValueError("expected R212 layout; use the architecture-specific loader")
     for k in ("decoder","out","other"):
         p[k]=mx.concatenate([p[k],p.pop("extra_"+k)],1)
     return prepare(p)
@@ -163,7 +165,11 @@ def tile(p,x,state,start,end,short=True):
         src=replace(len(carry)+1,u@p["src"+s])
         carry.extend([all_u,src])
         prev=mx.pad(all_u[:,:-1],[(0,0),(1,0),(0,0)])[:,start:end]
-        y=field(src,p["clock"+s],start,end) if short else field(src,p["clock"+s],0,64)[:,start:end]
+        if "fused48" in p:
+            from .cfn_phase48 import fused
+            y=fused(src,p["clock"+s],start,end)
+        else:
+            y=field(src,p["clock"+s],start,end) if short else field(src,p["clock"+s],0,64)[:,start:end]
         h=h+prev@p["lag"+s]+y@p["read"+s]
         h=h+block_ffn(p,h,s)
         u=norm(h)

@@ -1,0 +1,59 @@
+"""Forward-only selective Field prefix for the R233 layout."""
+from functools import cache
+import mlx.core as mx
+
+
+@cache
+def kernel():
+    return mx.fast.metal_kernel(name="cfn_selective48",input_names=["z","clock"],
+        output_names=["scale","key","theta"],source="""
+        uint i=thread_position_in_grid.x, j=i%48, row=i/48;
+        float angle=0.f, cost=0.f, energy=0.f;
+        for(uint t=0;t<64;t++){
+            uint a=(row*64+t)*288+j, b=(row*64+t)*48+j;
+            float k=1.f/(1.f+exp(-z[a+48]));
+            angle+=3.12f/(1.f+exp(-(z[a+96]+clock[j])));
+            cost+=.5f*(k*k)*(k*k);
+            float c=cost-16.f, w=k*exp(c);
+            energy+=w*w;
+            theta[b]=angle;
+            key[b]=w;
+            scale[b]=rsqrt(exp(2.f*c)+energy);
+        }
+        """)
+
+
+def fused(z,clock,start=0,end=64):
+    assert 0<=start<end<=64
+    n=len(z)
+    assert z.shape==(n,64,288) and clock.shape==(4,12)
+    assert z.dtype==clock.dtype==mx.float32
+    scale,k,t=kernel()(inputs=[z,clock],grid=(48*n,1,1),threadgroup=(48,1,1),
+                       output_shapes=[(n,64,48)]*3,output_dtypes=[mx.float32]*3)
+    def split(x):
+        return x.reshape(n,64,4,-1).swapaxes(1,2)
+    q,_,_,o,v=mx.split(z,[48,96,144,192],-1)
+    q=mx.softmax(split(q),-1)*split(scale)
+    phi=split(t+3.14159265*mx.tanh(o))
+    a=mx.concatenate([q*mx.cos(phi),q*mx.sin(phi)],-1)
+    b=mx.concatenate([split(k*mx.cos(t)),split(k*mx.sin(t))],-1)
+    score=a[:,:,start:end]@b.swapaxes(-1,-2)
+    return (mx.tril(score,k=start)@split(v)).swapaxes(1,2).reshape(n,end-start,96)
+
+
+def load_r236a(path,bpe):
+    """Bind the exact R233 seed-107 release to its tokenizer and selective read."""
+    from hashlib import sha256
+    from pathlib import Path
+    from .cfn_exact import unpack,prepare
+    blob=Path(path).read_bytes()
+    if sha256(blob).hexdigest()!="367f659157a31db49c6c02eb9708b1c56fc43b45a235c6c19f641331cf5ee1bc":
+        raise ValueError("unexpected R236a CFNL2")
+    if sha256(Path(bpe).read_bytes()).hexdigest()!="00e572305f4db24ffbda6362563829b522dc7db7d40b54eba7dab8d2aabc71c0":
+        raise ValueError("unexpected R236a tokenizer")
+    p=unpack(blob)
+    for k in ("decoder","out","other"):
+        p[k]=mx.concatenate([p[k],p.pop("extra_"+k)],1)
+    for s in "123":
+        p["clock"+s]=mx.tile(p["clock"+s].reshape(-1),3).reshape(4,12)
+    return prepare(dict(p,selective=mx.array(1.),fused48=mx.array(1.)))

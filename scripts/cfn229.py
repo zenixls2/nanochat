@@ -51,8 +51,8 @@ def build(n,seed=107):
     return p,decode
 
 
-def screen(n,cache):
-    p,decode=build(n)
+def screen(n,cache,factory=build):
+    p,decode=factory(n)
     check(p,decode)
     update,_,_=optimizer(p)
     def loss(w,x,y):
