@@ -29,3 +29,29 @@ advance to 48,000 steps, R240 first. Compare each fixed endpoint to the
 same frozen R236a (R233 seed 107) on shard 6542. Treat results as
 exploratory; neither a single run nor block resampling quantifies training
 variance.
+
+## R240 fixed endpoint
+
+48,000 steps took 736.15 s (133,539 targets/s), 111.4 MiB sampled worker
+RSS, 396.68 MiB MLX peak. NPZ SHA-256
+`e63b85aa7df4b8f6b292297f5aaeb8f354260df4eb9d7ae1ee6d1778391abc9b`.
+Fresh guarded training and reload passed. CFNL2 (2,635,076 bytes)
+preserved every weight and 106,168,320 validation probabilities bitwise.
+R240 scored 1.846194859 BPB. Versus R233: +.000621, paired 95%
+[−.003955,+.005933], 23/45 blocks improved. Versus Falcon Mini:
+−.014517 [−.019275,−.009973]; versus Gemma Mini: +.013961
+[+.010220,+.017678]. The short-run advantage did not persist; training
+took 14.3% longer than R233. Keep the original read.
+
+## R239 fixed endpoint
+
+48,000 steps took 674.95 s (145,647 targets/s), 108.1 MiB sampled worker
+RSS and 408.79 MiB MLX peak. NPZ SHA-256
+`5337a5e0feca9377b6632e1664df2ac42f7ba40f931c8ff6654b05342bc72a29`.
+Fresh guarded training and reload passed, including CFNL2 (2,635,308
+bytes), bitwise weights and all 106,168,320 validation probabilities.
+BPB 1.846865498 vs R233 +.001291 [−.002586,+.005206], 21/45 blocks
+improved. Versus Falcon Mini −.013847 [−.019970,−.008396]; versus
+Gemma Mini +.014632 [+.008897,+.019831]. R233 retains the lowest
+observed BPB and training time among the three endpoints. Neither
+change showed a clear improvement. R241 has no full-run score.
