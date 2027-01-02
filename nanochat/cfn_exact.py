@@ -163,7 +163,7 @@ def tile(p,x,state,start,end,short=True):
     first=norm(h)
     u=first
     carry=[]
-    for s in "123":
+    for s in ("1234" if "src4" in p else "123"):
         src=replace(len(carry)+1,u@p["src"+s])
         if "fused48" in p:
             from .cfn_phase48 import fused
@@ -184,13 +184,13 @@ def tile(p,x,state,start,end,short=True):
             h=h+.35*norm(lag+out) if "branch_norm" in p else h+lag+out
         h=h+block_ffn(p,h,s)
         u=norm(h)
-    ab=replace(6,.0001+.9998*mx.sigmoid(u@p["route"]))
+    ab=replace(len(carry),.0001+.9998*mx.sigmoid(u@p["route"]))
     query=mx.stack([first@p["out"],u@p["other"]],-2)
     if "context_bias" in p:
         bias=.25*(p["gate"][0]+first[...,:15]@p["gate"][1:])
     else:
         bias=p["gate"][x.T[:,start:end]%16]
-    z=replace(7,query@p["decoder"].T+bias[...,None,:])
+    z=replace(len(carry)+1,query@p["decoder"].T+bias[...,None,:])
     return distribution(ab,z,x,start,end),(*carry,ab,z)
 
 

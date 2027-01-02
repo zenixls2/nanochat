@@ -11,6 +11,9 @@ from scripts.srn_r96_paired import validation, report
 from nanochat import cfn_exact as ex
 from nanochat.cfn_wide import predict as baseline
 
+R262_CONTROLS=("r265","r266","r267","r268","r269","r270","r271","r272")
+PAIRED=("r259","r262",*R262_CONTROLS)
+
 
 def gemma(p,x):
     # Independent implementation of Gemma4Compare/run.py for a frozen control.
@@ -103,7 +106,7 @@ def main(data,pin,name="r225",second=None):
         fn=model.predict
     else:
         from scripts import cfn226
-        if name in ("r239","r240","r259","r262","r265","r266","r267","r268","r269","r270","r271"):
+        if name in ("r239","r240",*PAIRED):
             from scripts.cfn229 import build
             template,decode=build(262 if name=="r266" else int(name[1:]))
         elif name in ("r236a","r236c"):
@@ -161,13 +164,13 @@ def main(data,pin,name="r225",second=None):
     for label,z in (("R224",b),("Gemma",c)):
         print(name,"minus",label)
         report(a-z,lengths)
-    if name in ("r259","r262","r265","r266","r267","r268","r269","r270","r271"):
+    if name in PAIRED:
         assert second
         paired_decode(data,decode(restored),g)
     if second:
         control={"r227":"r226","r228":"r227","r228rss":"r228","r236a":"r228rss","r236c":"r236b",
                  "r239":"r236a","r240":"r236a","r259":"r236a","r262":"r236a",
-                 "r265":"r262","r266":"r262","r267":"r262","r268":"r262","r269":"r262","r270":"r262","r271":"r262"}[name]
+                 **dict.fromkeys(R262_CONTROLS,"r262")}[name]
         if control=="r262":
             template,decode=build(262)
         elif control=="r236a":

@@ -5,7 +5,7 @@ from pathlib import Path
 from time import perf_counter
 import numpy as np
 import mlx.core as mx
-from scripts.cfn225_audit import gemma,model,baseline,load,ex,validation
+from scripts.cfn225_audit import gemma,model,baseline,load,ex,validation,PAIRED
 from scripts.cfn229 import build,check
 from scripts.cfn_quality import prompts,restore
 
@@ -117,7 +117,8 @@ def measure(fn,w,reference,p,val,prefixes):
 
 def main(data,pin,name):
     mx.set_cache_limit(48<<20)
-    raw,decode=build({"r259":259,"r236a":233,"r262":262,"r265":265,"r266":262,"r267":267,"r268":268,"r269":269,"r270":270,"r271":271}[name])
+    assert name in (*PAIRED,"r236a")
+    raw,decode=build(233 if name=="r236a" else 262 if name=="r266" else int(name[1:]))
     check(raw,decode)
     cf=decode(load(data,name,pin,raw))
     path=data.parents[1]/"Gemma4Compare/seed107/exits.npz"

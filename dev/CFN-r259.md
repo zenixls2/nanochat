@@ -245,3 +245,25 @@ learned weights can invalidate the approximation. Fold the gain into
 the three read matrices during decoding, including during training;
 this also scales the effective read-matrix updates. Verify unchanged
 raw weights, exact scaling, prediction intervention and scan gradients.
+
+R271 endpoint `8e9c477910ed9e2ec19d9fbec6768fd8de91533060713d104bf940ef06ff26bb`.
+674.233 s, 145,801 targets/s, sampled RSS 109.6 MiB, MLX peak 383.25 MiB.
+CFNL2 2,634,318 bytes; weights and all probabilities replayed exactly.
+BPB 1.839847736, +0.001284 vs R262 (95% −0.002380 to +0.004704),
++0.007614 vs Gemma (+0.001602 to +0.012853). The last two position
+groups lost 0.003175 and 0.002936 vs R262. Gemma/CFN full 1223/1675
+tok/s, paired 1.367 (1.359–1.377); tiled 1315/2214, 1.687
+(1.679–1.692), both 60/60. CFN max TV 7.11e-6, zero top-1 changes.
+
+## R272 depth at equal parameter count
+
+Return to R262 gains. One additional independent Field costs
+96 × (288 + 96 + 96) = 46,080 parameters for source, read and lag,
+exactly 160 gated FFN channels. Use 224 local and 4 × 256 Field FFN
+channels instead of 4 × 352. Split 48 clock biases into four sets of
+12; heads within each layer share biases but project separate logical
+time increments. The new matrices use independent normal draws with
+standard deviations from the corresponding untrained third block.
+This changes depth, widths and clock grouping together. Check each
+fourth-block output by ablation and all four clock gradients. Cache
+two tensors per Field before appending the route and logit buffers.

@@ -266,7 +266,7 @@ def heads(p,x,mode="phase",*,embedding_delta=None,write_trace=None,local_delta=N
     if ffn_delta is not None:
         h=h+ffn_delta[0]
     local=norm(h)
-    for s in "123":
+    for s in ("1234" if "src4" in p else "123"):
         u=norm(h)
         retention="selective" if "selective" in p else "fixed" if "fixed" in p else None
         src=u@p["src"+s]

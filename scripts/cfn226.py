@@ -38,7 +38,16 @@ def setup(name,base=None):
 def check(p,unpack):
     assert sum(a.size for a in p.values())==785104 and all(a.dtype==mx.float32 for a in p.values())
     width=p["down0"].shape[0]
-    assert sum(a.size for k,a in p.items() if k.startswith(("glu","down")))==1152*width
+    deep="src4" in p
+    ffn_count=sum(a.size for k,a in p.items() if k.startswith(("glu","down")))
+    assert ffn_count==(359424 if deep else 1152*width)
+    if deep:
+        assert p["clocks"].shape==(4,12)
+        for s in "1234":
+            assert p["down"+s].shape==(256,96)
+            assert p["src"+s].shape==(96,288)
+        for key in ("src","read","lag","glu","down"):
+            assert not mx.array_equal(p[key+"3"],p[key+"4"]).item()
     rng=np.random.default_rng(2261)
     w=dict(p)
     for k in ("out","other","extra_out","extra_other"):
@@ -50,7 +59,7 @@ def check(p,unpack):
     clock=z["clock1"].reshape(1,-1) if z["clock1"].ndim==1 else z["clock1"]
     d=clock.size
     variant=next((k for k in ("forget","times","unit","residual","orthogonal","centered","content","octaves") if k in z),None)
-    assert (d,width)==((48,352) if d==48 else (32,360 if variant=="forget" else 368))
+    assert (d,width)==((48,224 if deep else 352) if d==48 else (32,360 if variant=="forget" else 368))
     # Explicit per-head signed kernel independent of the packed phase implementation.
     t=mx.array(rng.normal(size=(2,64,p["src1"].shape[1])).astype("f"))
     parts=[mx.split(a,len(clock),-1) for a in mx.split(t,[d,2*d,3*d,4*d],-1)]
@@ -130,6 +139,10 @@ def check(p,unpack):
         print("PASS selective recurrence, squared retention energy, intervention",flush=True)
     run=mx.compile(predict)
     pr=run(z,x)
+    if deep:
+        for key in ("read4","lag4","down4"):
+            assert mx.abs(pr-run(dict(z,**{key:mx.zeros_like(z[key])}),x)).max().item()>1e-7
+        print("PASS independent fourth Field read, lag and FFN interventions",flush=True)
     if "context_bias" in z:
         from nanochat.cfn_wide import heads
         from nanochat.cfn_exact import prepare,local,block_ffn,norm
@@ -161,11 +174,13 @@ def check(p,unpack):
     l,g=mx.value_and_grad(lambda a:objective(unpack(a),x,y))(w)
     r,h=mx.value_and_grad(slow)(w)
     close(l,r)
+    if deep:
+        assert mx.all(mx.abs(g["clocks"]).max(-1)>0).item()
     for k in w:
         close(g[k],h[k],3e-5,3e-3)
         assert 0<mx.abs(g[k]).max().item()<float("inf"),k
     assert mx.max(mx.abs(pr-run(dict(z,read1=mx.zeros_like(z["read1"])),x))).item()>1e-7
-    print("PASS 785104 FP32 FFN",1152*width,"M",clock.size,"V96 heads",len(clock),variant,"direct phase, scan, causal, shifted CE gradients and read intervention",flush=True)
+    print("PASS 785104 FP32 FFN",ffn_count,"M",clock.size,"V96 heads",len(clock),variant,"direct phase, scan, causal, shifted CE gradients and read intervention",flush=True)
 
 
 if __name__=="__main__":

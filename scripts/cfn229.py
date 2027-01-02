@@ -16,6 +16,28 @@ priority={240:"residual",241:"orthogonal",239:"unit",259:"content",
 
 
 def build(n,seed=107):
+    if n==272:
+        p,_=build(262,seed)
+        _,unpack=base(seed)
+        rng=np.random.default_rng(seed+272)
+        for key in ("src","read","lag","glu","down"):
+            a=np.asarray(p[key+"3"])
+            p[key+"4"]=mx.array(rng.normal(0,float(a.std()),a.shape).astype("f"))
+        for s in "01234":
+            width=224 if s=="0" else 256
+            a,b=mx.split(p["glu"+s],2,1)
+            p["glu"+s]=mx.concatenate([a[:,:width],b[:,:width]],1)
+            p["down"+s]=p["down"+s][:width]
+        for s in "123":
+            del p["clock"+s]
+        p["clocks"]=mx.tile(mx.linspace(-4.,1.,12),(4,1))
+        def deeper(w):
+            z=unpack(w)
+            clocks=z.pop("clocks")
+            for j,s in enumerate("1234"):
+                z["clock"+s]=mx.tile(clocks[j],4).reshape(4,12)
+            return dict(z,selective=mx.array(1.),branch_norm=mx.array(1.))
+        return p,deeper
     if n==271:
         p,base_decode=build(262,seed)
         def amplified(w):
@@ -160,6 +182,7 @@ if __name__=="__main__":
     jobs["r269"]=(269,107)
     jobs["r270"]=(270,107)
     jobs["r271"]=(271,107)
+    jobs["r272"]=(272,107)
     if out.name in jobs:
         n,seed=jobs[out.name]
         p,decode=build(n,seed)
